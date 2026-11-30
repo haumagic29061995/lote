@@ -14,6 +14,15 @@ const lấy_ngày_năm_trước = (ngày: string) =>
   kiểu_năm_trước.value === 'đúng_thứ'
     ? đổi_thời_điểm_thành_ngày(đổi_ngày_thành_số(ngày) - 364 * MILI_GIÂY_MỖI_NGÀY)
     : `${ngày.slice(0, 6)}${Number(ngày.slice(-4)) - 1}`
+// Loại giá (nghìn đồng, 1 số ở 1 đài). 'mới' = lô 18k, mỗi giải 1k rồi cộng thêm 10%.
+// Các chú thích bên dưới ghi 15k / 1k / 80k / 600k là theo loại giá 'cũ'
+const BẢNG_GIÁ = {
+  cũ: { lô: 15, một_giải: 1, thưởng_2_số: 80, thưởng_3_số: 600 },
+  mới: { lô: 19.8, một_giải: 1.1, thưởng_2_số: 70, thưởng_3_số: 500 },
+} as const
+const loại_giá = ref<keyof typeof BẢNG_GIÁ>('cũ')
+const bảng_giá = computed(() => BẢNG_GIÁ[loại_giá.value])
+const chữ_k = (nghìn: number) => `${nghìn.toLocaleString('vi-VN')}k`
 const đang_tải = ref(true)
 const lỗi = ref('')
 
@@ -165,12 +174,10 @@ type Lần_Ra_Khoảng_Cách = {
 }
 // Lời/lỗ khi mua số đó mỗi ngày ở mọi đài của ngày: chọn 1 giải (giải 8 hoặc giải đặc biệt) thì 1k mỗi đài, chọn cả hai
 // thì 2k mỗi đài; mỗi lần số đó ra (1 đài, 1 giải) trúng 80k
-const GIÁ_KHOẢNG_CÁCH_MỖI_GIẢI = 1
-const THƯỞNG_KHOẢNG_CÁCH = 80
 const khoảng_cách_theo_năm = computed(() => {
   const số = số_khoảng_cách.value
   const giải_chọn = giải_khoảng_cách.value
-  const giá_mỗi_đài = giải_chọn === 'cả_hai' ? 2 * GIÁ_KHOẢNG_CÁCH_MỖI_GIẢI : GIÁ_KHOẢNG_CÁCH_MỖI_GIẢI
+  const giá_mỗi_đài = giải_chọn === 'cả_hai' ? 2 * bảng_giá.value.một_giải : bảng_giá.value.một_giải
   const theo_năm = new Map<string, Map<number, { ngày: string; nguồn: string[] }>>()
   const đài_theo_ngày_năm = new Map<string, Map<number, number>>() // năm -> (ngày có dữ liệu -> số đài)
   for (const hàng of các_hàng.value) {
@@ -213,7 +220,7 @@ const khoảng_cách_theo_năm = computed(() => {
             vốn += ngày_dữ_liệu[con_trỏ][1] * giá_mỗi_đài
             con_trỏ++
           }
-          const thưởng = mục.nguồn.length * THƯỞNG_KHOẢNG_CÁCH
+          const thưởng = mục.nguồn.length * bảng_giá.value.thưởng_2_số
           return {
             ngày: mục.ngày,
             thời_điểm,
@@ -255,7 +262,7 @@ const khoảng_cách_theo_năm = computed(() => {
 // tính độc lập với ô "năm"). Lời nhiều nhất trước.
 const các_số_xanh_khoảng_cách = computed(() => {
   const giải_chọn = giải_khoảng_cách.value
-  const giá_mỗi_đài = giải_chọn === 'cả_hai' ? 2 * GIÁ_KHOẢNG_CÁCH_MỖI_GIẢI : GIÁ_KHOẢNG_CÁCH_MỖI_GIẢI
+  const giá_mỗi_đài = giải_chọn === 'cả_hai' ? 2 * bảng_giá.value.một_giải : bảng_giá.value.một_giải
   const theo_năm = new Map<string, { số_đài_ngày: number; lần_ra: Map<string, number> }>()
   for (const hàng of tất_cả_hàng.value) {
     const năm = lấy_năm(hàng)
@@ -273,7 +280,7 @@ const các_số_xanh_khoảng_cách = computed(() => {
     theo_năm.set(năm, nhóm)
   }
   const lời_lỗ = (nhóm: { số_đài_ngày: number; lần_ra: Map<string, number> }, số: string) =>
-    (nhóm.lần_ra.get(số) ?? 0) * THƯỞNG_KHOẢNG_CÁCH - nhóm.số_đài_ngày * giá_mỗi_đài
+    (nhóm.lần_ra.get(số) ?? 0) * bảng_giá.value.thưởng_2_số - nhóm.số_đài_ngày * giá_mỗi_đài
   const các_năm_xét = [...theo_năm.keys()].sort()
   const các_năm_hiển_thị = năm_lọc.value ? [năm_lọc.value] : các_năm_xét
   const danh_sách = TẤT_CẢ_SỐ.map((số) => ({
@@ -316,7 +323,7 @@ const lô_theo_tháng_của_số = computed(() => {
       đã_sắp.map(([khóa, đếm]) => ({
         nhãn: `Tháng ${khóa.slice(5)}/${khóa.slice(0, 4)}`,
         lô: đếm.get(số) ?? 0,
-        lô_cần: Math.ceil((số_đài.get(khóa)! * GIÁ_MỖI_ĐÀI) / TIỀN_THƯỞNG_MỖI_LÔ),
+        lô_cần: Math.ceil((số_đài.get(khóa)! * bảng_giá.value.lô) / bảng_giá.value.thưởng_2_số),
       })),
     ]),
   )
@@ -505,10 +512,6 @@ const thống_kê_chuỗi_không = computed(() => {
   }
 })
 
-// Tiền tính bằng nghìn đồng: mua 1 số ở 1 đài hết 15k, mỗi lô trúng thưởng 80k
-const GIÁ_MỖI_ĐÀI = 15
-const TIỀN_THƯỞNG_MỖI_LÔ = 80
-
 type Thống_Kê_Giai_Đoạn = {
   nhãn: string
   số_ngày: number // số ngày đã có kết quả
@@ -623,10 +626,10 @@ const thống_kê_dự_đoán = computed<Thống_Kê_Giai_Đoạn[]>(() => {
   )
   return [...các_nhóm, cả_năm]
 })
-const vốn = (nhóm: Thống_Kê_Giai_Đoạn) => nhóm.số_đài_ngày * GIÁ_MỖI_ĐÀI
+const vốn = (nhóm: Thống_Kê_Giai_Đoạn) => nhóm.số_đài_ngày * bảng_giá.value.lô
 const lời_lỗ_chia = (số_đài: number, số_lô: number) =>
-  số_lô * TIỀN_THƯỞNG_MỖI_LÔ - số_đài * GIÁ_MỖI_ĐÀI
-const lời_lỗ = (nhóm: Thống_Kê_Giai_Đoạn, số_lô: number) => số_lô * TIỀN_THƯỞNG_MỖI_LÔ - vốn(nhóm)
+  số_lô * bảng_giá.value.thưởng_2_số - số_đài * bảng_giá.value.lô
+const lời_lỗ = (nhóm: Thống_Kê_Giai_Đoạn, số_lô: number) => số_lô * bảng_giá.value.thưởng_2_số - vốn(nhóm)
 // Các cột của bảng thống kê theo tháng, cùng thứ tự và tên với các cột của bảng chi tiết từng ngày
 const CÁC_CỘT_THỐNG_KÊ_DỰ_ĐOÁN: {
   nhãn: string
@@ -677,8 +680,10 @@ const CÁC_CỘT_THỐNG_KÊ_DỰ_ĐOÁN: {
     lời_lỗ: (nhóm) => lời_lỗ_chia(nhóm.số_đài_tổng_chia, nhóm.lô_tổng_chia),
   },
 ]
-const hiện_tiền = (nghìn: number) => `${nghìn > 0 ? '+' : ''}${nghìn.toLocaleString('vi-VN')}k`
-const màu_tiền = (nghìn: number) => (nghìn > 0 ? '#16a34a' : nghìn < 0 ? '#dc2626' : 'inherit')
+const làm_tròn = (nghìn: number) => Math.round(nghìn * 10) / 10 || 0
+const hiện_tiền = (nghìn: number) => `${làm_tròn(nghìn) > 0 ? '+' : ''}${chữ_k(làm_tròn(nghìn))}`
+const màu_tiền = (nghìn: number) =>
+  làm_tròn(nghìn) > 0 ? '#16a34a' : làm_tròn(nghìn) < 0 ? '#dc2626' : 'inherit'
 
 const màu_có = (có: boolean | null) => (có === null ? 'inherit' : có ? '#16a34a' : '#dc2626')
 // 'có (2)' = số đó ra 2 lô trong ngày (cộng các đài)
@@ -785,25 +790,25 @@ const các_lượt_quay_lại = computed<Lượt_Quay_Lại[]>(() => {
 })
 
 const tiền_lượt = (lượt: Lượt_Quay_Lại) =>
-  lượt.lô * TIỀN_THƯỞNG_MỖI_LÔ - lượt.số_đài_kế * GIÁ_MỖI_ĐÀI
+  lượt.lô * bảng_giá.value.thưởng_2_số - lượt.số_đài_kế * bảng_giá.value.lô
 const tiền_lượt_2 = (lượt: Lượt_Quay_Lại) =>
-  lượt.lô_2 * TIỀN_THƯỞNG_MỖI_LÔ - lượt.số_đài_kế * GIÁ_MỖI_ĐÀI
+  lượt.lô_2 * bảng_giá.value.thưởng_2_số - lượt.số_đài_kế * bảng_giá.value.lô
 const thống_kê_quay_lại = computed(() => {
   const đã_có = các_lượt_quay_lại.value.filter((lượt) => lượt.có !== null)
   const lô = đã_có.reduce((tổng, lượt) => tổng + lượt.lô, 0)
-  const vốn_tổng = đã_có.reduce((tổng, lượt) => tổng + lượt.số_đài_kế * GIÁ_MỖI_ĐÀI, 0)
+  const vốn_tổng = đã_có.reduce((tổng, lượt) => tổng + lượt.số_đài_kế * bảng_giá.value.lô, 0)
   const lô_2 = đã_có.reduce((tổng, lượt) => tổng + lượt.lô_2, 0)
   return {
     cộng_2: {
       số_có: đã_có.filter((lượt) => lượt.có_2).length,
       lô: lô_2,
-      lời_lỗ: lô_2 * TIỀN_THƯỞNG_MỖI_LÔ - vốn_tổng,
+      lời_lỗ: lô_2 * bảng_giá.value.thưởng_2_số - vốn_tổng,
     },
     số_lượt: đã_có.length,
     số_có: đã_có.filter((lượt) => lượt.có).length,
     lô,
     vốn: vốn_tổng,
-    lời_lỗ: lô * TIỀN_THƯỞNG_MỖI_LÔ - vốn_tổng,
+    lời_lỗ: lô * bảng_giá.value.thưởng_2_số - vốn_tổng,
   }
 })
 
@@ -856,8 +861,8 @@ const số_chữ_số_so_sánh = ref<2 | 3>(2)
 // Tiền tính bằng nghìn đồng, mua 1 số ở 1 đài. Giá mua 15k cho cả 2 và 3 số;
 // tiền thưởng 1 lô: 2 số 80k, 3 số 600k
 const giá_so_sánh = (độ_dài: 2 | 3) => ({
-  giá_mỗi_đài: GIÁ_MỖI_ĐÀI,
-  tiền_thưởng_mỗi_lô: độ_dài === 2 ? TIỀN_THƯỞNG_MỖI_LÔ : 600,
+  giá_mỗi_đài: bảng_giá.value.lô,
+  tiền_thưởng_mỗi_lô: độ_dài === 2 ? bảng_giá.value.thưởng_2_số : bảng_giá.value.thưởng_3_số,
 })
 // Số m chưa có trong danh sách mà m−1 và m+1 đều có (không nối vòng 99 với 00)
 const tìm_số_giữa = (các_số: string[], độ_dài: number) => {
@@ -1475,7 +1480,6 @@ const nhãn_phần_chục = (chục: number) =>
   chục === 0 ? '00 (00–09)' : `${chục}x (${chục}0–${chục}9)`
 // Tiền tính bằng nghìn đồng, mua 1 số ở 1 đài cho 1 giải (giải 8 hoặc giải đặc biệt): 1k, trúng 80k hoặc 70k;
 // mua cả đầu và cuối thì 2k mỗi đài (1 số, 3 đài, đầu + cuối = 1k × 3 × 2 = 6k)
-const GIÁ_PHẦN_CHỤC = { giá_mỗi_đài: 1, tiền_thưởng: 80 } as const
 type Kết_Quả_Đài_Phần_Chục = { đài: string; giải_8: string; đặc_biệt: string }
 const lấy_hôm_nay = () => {
   const bây_giờ = new Date()
@@ -1541,10 +1545,10 @@ const thống_kê_phần_chục = computed(() => {
   }
   // Lời/lỗ: mua cả 10 số của nhóm cho giải 8 (hoặc giải đặc biệt) ở mọi đài của ngày; mỗi đài chỉ có 1 số của giải đó,
   // nên trúng = số đài có giải đó thuộc nhóm
-  const giá = GIÁ_PHẦN_CHỤC
+  const giá = { giá_mỗi_đài: bảng_giá.value.một_giải, tiền_thưởng: bảng_giá.value.thưởng_2_số }
   // Mua các số (giải 8 và 2 số cuối giải đặc biệt, bỏ trùng) của cùng ngày năm trước, mỗi số mua đầu + cuối = 2k mỗi đài
   // ở mọi đài của ngày; mỗi lần 1 đài ra số đó ở giải 8 hoặc giải đặc biệt trúng 80k
-  const GIÁ_MUA_SỐ_NĂM_TRƯỚC = 2
+  const GIÁ_MUA_SỐ_NĂM_TRƯỚC = 2 * bảng_giá.value.một_giải
   const tính_khớp = (
     các_đài_năm_trước: Kết_Quả_Đài_Phần_Chục[],
     các_đài_hôm_nay: Kết_Quả_Đài_Phần_Chục[],
@@ -1575,12 +1579,12 @@ const thống_kê_phần_chục = computed(() => {
       các_đài_năm_trước.flatMap((mục) => [mục.giải_8, mục.đặc_biệt]).filter((số) => số !== ''),
     )
     const lô = [...số_mua].reduce((tổng, số) => tổng + (đếm_lô?.get(số) ?? 0), 0)
-    const vốn = số_mua.size * số_đài * GIÁ_MỖI_ĐÀI
+    const vốn = số_mua.size * số_đài * bảng_giá.value.lô
     // các số năm trước có ra hôm nay kèm số lô, ví dụ 05(2)
     const trúng = [...số_mua]
       .map((số) => ({ số, lô: đếm_lô?.get(số) ?? 0 }))
       .filter((mục) => mục.lô > 0)
-    return { lô, trúng, vốn, lời_lỗ: lô * TIỀN_THƯỞNG_MỖI_LÔ - vốn }
+    return { lô, trúng, vốn, lời_lỗ: lô * bảng_giá.value.thưởng_2_số - vốn }
   }
   // Nghịch đảo: đảo 2 chữ số của giải 8 và 2 số cuối giải đặc biệt năm trước (83 -> 38, bỏ trùng), mua lô ở mọi đài của
   // ngày: 15k mỗi số mỗi đài, mỗi lô trúng 80k (số ra ở giải nào cũng tính)
@@ -1597,8 +1601,8 @@ const thống_kê_phần_chục = computed(() => {
     )
     const các_số = [...số_mua].map((số) => ({ số, lô: đếm_lô?.get(số) ?? 0 }))
     const lô = các_số.reduce((tổng, mục) => tổng + mục.lô, 0)
-    const vốn = số_mua.size * số_đài * GIÁ_MỖI_ĐÀI
-    return { các_số, lô, vốn, lời_lỗ: lô * TIỀN_THƯỞNG_MỖI_LÔ - vốn }
+    const vốn = số_mua.size * số_đài * bảng_giá.value.lô
+    return { các_số, lô, vốn, lời_lỗ: lô * bảng_giá.value.thưởng_2_số - vốn }
   }
   // "Số đài nào mua đài đó": mỗi đài quay trong ngày lấy kỳ của chính đài đó gần ngày này năm trước nhất (lệch tối đa
   // 7 ngày), mua số giải 8 và 2 số cuối giải đặc biệt của kỳ đó chỉ ở đài đó: 15k mỗi số, mỗi lô trúng 80k
@@ -1648,9 +1652,9 @@ const thống_kê_phần_chục = computed(() => {
       return [{ đài, ngày_lấy: đổi_thời_điểm_thành_ngày(gần_nhất), các_số }]
     })
     const các_số = các_đài.flatMap((mục) => mục.các_số)
-    const vốn = hôm_đó ? các_số.length * GIÁ_MỖI_ĐÀI : 0
+    const vốn = hôm_đó ? các_số.length * bảng_giá.value.lô : 0
     const lô = các_số.reduce((tổng, mục) => tổng + mục.lô, 0)
-    return { các_đài, lô, vốn, lời_lỗ: lô * TIỀN_THƯỞNG_MỖI_LÔ - vốn }
+    return { các_đài, lô, vốn, lời_lỗ: lô * bảng_giá.value.thưởng_2_số - vốn }
   }
   // Thêm 2 dòng hôm nay và ngày mai (nếu chưa có kết quả) để xem dự đoán trước; chỉ thêm khi thuộc năm/thứ đang lọc
   const các_mục_ngày = [...theo_ngày.entries()]
@@ -1938,7 +1942,7 @@ const các_dòng_số_theo_tuần = computed<Dòng_Tuần[]>(() => {
       cộng_dồn = 0
     }
     cộng_dồn +=
-      lô_theo_ngày.get(thời_điểm)! * TIỀN_THƯỞNG_MỖI_LÔ - số_đài_theo_ngày.get(thời_điểm)! * GIÁ_MỖI_ĐÀI
+      lô_theo_ngày.get(thời_điểm)! * bảng_giá.value.thưởng_2_số - số_đài_theo_ngày.get(thời_điểm)! * bảng_giá.value.lô
     lũy_kế_theo_ngày.set(thời_điểm, cộng_dồn)
   }
   const đầu_tuần_có_dữ_liệu = new Set<number>()
@@ -1952,8 +1956,8 @@ const các_dòng_số_theo_tuần = computed<Dòng_Tuần[]>(() => {
         const thời_điểm = đầu_tuần + i * MILI_GIÂY_MỖI_NGÀY
         const lô = lô_theo_ngày.get(thời_điểm)
         if (lô === undefined) return null
-        const vốn = số_đài_theo_ngày.get(thời_điểm)! * GIÁ_MỖI_ĐÀI
-        return { lô, vốn, lời_lỗ: lô * TIỀN_THƯỞNG_MỖI_LÔ - vốn }
+        const vốn = số_đài_theo_ngày.get(thời_điểm)! * bảng_giá.value.lô
+        return { lô, vốn, lời_lỗ: lô * bảng_giá.value.thưởng_2_số - vốn }
       })
       let ngày_cuối_có_dữ_liệu = -1
       for (let i = 6; i >= 0; i--) {
@@ -2002,7 +2006,7 @@ const các_số_xanh_theo_thứ = computed(() => {
     theo_năm.set(năm, nhóm)
   }
   const lời_lỗ = (nhóm: Nhóm_Năm, số: string) =>
-    (nhóm.đếm.get(số) ?? 0) * TIỀN_THƯỞNG_MỖI_LÔ - nhóm.số_đài_ngày * GIÁ_MỖI_ĐÀI
+    (nhóm.đếm.get(số) ?? 0) * bảng_giá.value.thưởng_2_số - nhóm.số_đài_ngày * bảng_giá.value.lô
   const các_năm_xét = [...theo_năm.keys()].sort()
   const các_năm_hiển_thị = năm_lọc.value ? [năm_lọc.value] : các_năm_xét
   const danh_sách = TẤT_CẢ_SỐ.map((số) => ({
@@ -2039,11 +2043,11 @@ const các_số_xanh_theo_tuần = computed(() => {
       đếm.set(số, (đếm.get(số) ?? 0) + 1)
     }
   }
-  const vốn = các_hàng.value.length * GIÁ_MỖI_ĐÀI // mỗi hàng = 1 đài của 1 ngày
+  const vốn = các_hàng.value.length * bảng_giá.value.lô // mỗi hàng = 1 đài của 1 ngày
   return TẤT_CẢ_SỐ.map((số) => ({
     số,
     lô: đếm.get(số) ?? 0,
-    lời_lỗ: (đếm.get(số) ?? 0) * TIỀN_THƯỞNG_MỖI_LÔ - vốn,
+    lời_lỗ: (đếm.get(số) ?? 0) * bảng_giá.value.thưởng_2_số - vốn,
   }))
     .filter((mục) => mục.lời_lỗ > 0)
     .sort((a, b) => b.lời_lỗ - a.lời_lỗ || a.số.localeCompare(b.số))
@@ -2068,7 +2072,7 @@ const số_xanh_mọi_năm = computed(() => {
   for (const số of TẤT_CẢ_SỐ) {
     const xanh_mọi_năm = các_năm_xét.every((năm) => {
       const nhóm = theo_năm.get(năm)!
-      return (nhóm.đếm.get(số) ?? 0) * TIỀN_THƯỞNG_MỖI_LÔ - nhóm.số_đài_ngày * GIÁ_MỖI_ĐÀI > 0
+      return (nhóm.đếm.get(số) ?? 0) * bảng_giá.value.thưởng_2_số - nhóm.số_đài_ngày * bảng_giá.value.lô > 0
     })
     if (xanh_mọi_năm) kết_quả.add(số)
   }
@@ -2407,7 +2411,7 @@ const kết_quả_hôm_sau = computed<Kết_Quả_Hôm_Sau[]>(() => {
       const lô_kế = kế?.đếm.get(số) ?? 0
       const số_đài_kế =
         kế?.số_đài ?? (new Date(thời_điểm + MILI_GIÂY_MỖI_NGÀY).getUTCDay() === 6 ? 4 : 3)
-      const vốn = số_đài_kế * GIÁ_MỖI_ĐÀI
+      const vốn = số_đài_kế * bảng_giá.value.lô
       các_lần.push({
         ngày: nhóm.ngày,
         lô,
@@ -2416,7 +2420,7 @@ const kết_quả_hôm_sau = computed<Kết_Quả_Hôm_Sau[]>(() => {
         lô_kế,
         số_đài_kế,
         vốn,
-        lời_lỗ: kế ? lô_kế * TIỀN_THƯỞNG_MỖI_LÔ - vốn : null,
+        lời_lỗ: kế ? lô_kế * bảng_giá.value.thưởng_2_số - vốn : null,
       })
     }
     const đã_có = các_lần.filter((lần) => lần.có !== null)
@@ -2535,9 +2539,9 @@ const các_dòng_lộn_cặp = computed<Dòng_Lộn_Cặp[]>(() => {
       const trúng = số_mua
         .filter((số) => nay.đếm.has(số))
         .map((số) => ({ số, lô: nay.đếm.get(số)! }))
-      const vốn = số_mua.length * nay.số_đài * GIÁ_MỖI_ĐÀI
+      const vốn = số_mua.length * nay.số_đài * bảng_giá.value.lô
       const lô = trúng.reduce((t, mục) => t + mục.lô, 0)
-      return { số_mua, trúng, vốn, lời_lỗ: lô * TIỀN_THƯỞNG_MỖI_LÔ - vốn }
+      return { số_mua, trúng, vốn, lời_lỗ: lô * bảng_giá.value.thưởng_2_số - vốn }
     }
     const mua_lộn = mua(trước ? tìm_lộn(trước.đếm).flat() : [])
     const mua_cặp = mua(trước ? tìm_cặp(trước.đếm) : [])
@@ -2642,6 +2646,13 @@ const tổng_lộn_cặp = computed(() =>
         <select v-model="năm_lọc">
           <option value="">tất cả</option>
           <option v-for="năm in các_năm" :key="năm" :value="năm">{{ năm }}</option>
+        </select>
+        giá
+        <select v-model="loại_giá">
+          <option v-for="(giá, loại) in BẢNG_GIÁ" :key="loại" :value="loại">
+            lô {{ chữ_k(giá.lô) }}, đầu/cuối {{ chữ_k(giá.một_giải) }}, trúng
+            {{ chữ_k(giá.thưởng_2_số) }} (3 số {{ chữ_k(giá.thưởng_3_số) }})
+          </option>
         </select>
         <template v-if="lựa_chọn === 'năm_trước' || lựa_chọn === 'phần_chục' || lựa_chọn === 'lộn_và_cặp'
           ">
@@ -3173,11 +3184,11 @@ const tổng_lộn_cặp = computed(() =>
           so sánh
           <select v-model.number="số_chữ_số_so_sánh">
             <option :value="2">
-              2 số cuối ({{ giá_so_sánh(2).giá_mỗi_đài }}k/đài, trúng 1 lô
+              2 số cuối ({{ chữ_k(giá_so_sánh(2).giá_mỗi_đài) }}/đài, trúng 1 lô
               {{ giá_so_sánh(2).tiền_thưởng_mỗi_lô }}k)
             </option>
             <option :value="3">
-              3 số cuối ({{ giá_so_sánh(3).giá_mỗi_đài }}k/đài, trúng 1 lô
+              3 số cuối ({{ chữ_k(giá_so_sánh(3).giá_mỗi_đài) }}/đài, trúng 1 lô
               {{ giá_so_sánh(3).tiền_thưởng_mỗi_lô }}k)
             </option>
           </select>
@@ -4300,7 +4311,7 @@ const tổng_lộn_cặp = computed(() =>
               {{ mục.nhãn }}{{ THỨ_CÓ_DẤU_SAO.includes(mục.thứ) ? ' *' : '' }}
             </option>
           </select>
-          (giá 1k/đài mỗi giải, trúng 1 lần 80k) — thống kê 2 số của giải 8 và 2 số cuối của giải
+          (giá {{ chữ_k(bảng_giá.một_giải) }}/đài mỗi giải, trúng 1 lần {{ chữ_k(bảng_giá.thưởng_2_số) }}) — thống kê 2 số của giải 8 và 2 số cuối của giải
           đặc biệt
           {{ năm_lọc ? `trong năm ${năm_lọc}` : 'trong tất cả các năm' }} (xanh = thuộc phần chục
           đang chọn; trung bình mỗi nhóm khoảng 10%)
@@ -4314,7 +4325,7 @@ const tổng_lộn_cặp = computed(() =>
                 <th :style="{ textAlign: 'right', padding: '2px 14px' }">Tổng dự đoán</th>
                 <th :style="{ textAlign: 'right', padding: '2px 14px' }">Tổng đúng</th>
                 <th :style="{ textAlign: 'right', padding: '2px 14px' }">
-                  Lời/lỗ (đầu + cuối, 1k/số/đài, trúng 80k)
+                  Lời/lỗ (đầu + cuối, {{ chữ_k(bảng_giá.một_giải) }}/số/đài, trúng {{ chữ_k(bảng_giá.thưởng_2_số) }})
                 </th>
               </tr>
             </thead>
@@ -4410,19 +4421,19 @@ const tổng_lộn_cặp = computed(() =>
                   Giải đặc biệt năm trước (2 số cuối)
                 </th>
                 <th :style="{ textAlign: 'right', padding: '2px 14px' }">
-                  Số năm trước trùng · lời/lỗ (2k/số/đài, trúng 80k)
+                  Số năm trước trùng · lời/lỗ ({{ chữ_k(2 * bảng_giá.một_giải) }}/số/đài, trúng {{ chữ_k(bảng_giá.thưởng_2_số) }})
                 </th>
                 <th :style="{ textAlign: 'right', padding: '2px 14px' }">
-                  Mua lô số năm trước: lô · lời/lỗ (15k/số/đài, trúng 80k/lô)
+                  Mua lô số năm trước: lô · lời/lỗ ({{ chữ_k(bảng_giá.lô) }}/số/đài, trúng {{ chữ_k(bảng_giá.thưởng_2_số) }}/lô)
                 </th>
                 <th :style="{ textAlign: 'left', padding: '2px 14px' }">
-                  Nghịch đảo số năm trước: số · lô · lời/lỗ (15k/số/đài, trúng 80k/lô)
+                  Nghịch đảo số năm trước: số · lô · lời/lỗ ({{ chữ_k(bảng_giá.lô) }}/số/đài, trúng {{ chữ_k(bảng_giá.thưởng_2_số) }}/lô)
                 </th>
                 <th :style="{ textAlign: 'left', padding: '2px 14px' }">
-                  Số đài nào mua đài đó (15k/số, trúng 80k/lô)
+                  Số đài nào mua đài đó ({{ chữ_k(bảng_giá.lô) }}/số, trúng {{ chữ_k(bảng_giá.thưởng_2_số) }}/lô)
                 </th>
                 <th :style="{ textAlign: 'left', padding: '2px 14px' }">
-                  Tổng đầu + cuối theo đài (15k/số, trúng 80k/lô)
+                  Tổng đầu + cuối theo đài ({{ chữ_k(bảng_giá.lô) }}/số, trúng {{ chữ_k(bảng_giá.thưởng_2_số) }}/lô)
                 </th>
               </tr>
               <tr>
@@ -5086,8 +5097,8 @@ const tổng_lộn_cặp = computed(() =>
             <option value="3">đúng 3 lô</option>
             <option value="4+">từ 4 lô</option>
           </select>
-          trong ngày trước đó (cộng các đài); lời/lỗ = mua số đó ở mọi đài của ngày kế, 15k mỗi đài,
-          trúng 80k mỗi lô (thứ 7 có 4 đài, các ngày khác 3 đài); hiển thị
+          trong ngày trước đó (cộng các đài); lời/lỗ = mua số đó ở mọi đài của ngày kế, {{ chữ_k(bảng_giá.lô) }} mỗi đài,
+          trúng {{ chữ_k(bảng_giá.thưởng_2_số) }} mỗi lô (thứ 7 có 4 đài, các ngày khác 3 đài); hiển thị
           <select v-model="hiển_thị_số_hôm_sau">
             <option value="tất_cả">tất cả các số</option>
             <option value="mới_ra">chỉ các số mới ra</option>
