@@ -1411,25 +1411,38 @@ type Đài_Hay_Ra = {
   thứ: number // 0 = chủ nhật, 1 = thứ 2 ... 6 = thứ 7
   số_kỳ: number // số ngày đài này quay vào thứ đó trong năm
   các_số: Số_Hay_Ra[] // nhiều nhất trước; bằng nhau thì xếp theo số
+  // thêm 2 dòng cho các độ dài còn lại (vd đang xem 2 số thì có 3 số và 4 số), cùng số lượng hiển thị và cách lọc
+  dòng_thêm: { độ_dài: number; các_số: Số_Hay_Ra[] }[]
 }
 // Tên đài bị ghi nhầm trong sheet: (đài, thứ) -> tên đúng. Ví dụ thứ 5 phải là Bình Thuận (BTH) nhưng sheet ghi BT
 // (trùng với Bến Tre quay thứ 3). Chỉ áp dụng cho lựa chọn 6.
 const SỬA_TÊN_ĐÀI: { đài: string; thứ: number; thành: string }[] = [
   { đài: 'BT', thứ: 4, thành: 'BTH' },
 ]
+const xếp_hay_ra = (đếm: Map<string, number>) =>
+  [...đếm.entries()]
+    .map(([số, số_lần]) => ({ số, số_lần }))
+    .sort((a, b) => b.số_lần - a.số_lần || a.số.localeCompare(b.số))
+    .slice(0, SỐ_HAY_RA_MỖI_ĐÀI.value)
 const các_đài_hay_ra = computed<Đài_Hay_Ra[]>(() => {
-  const độ_dài = số_chữ_số_theo_đài.value
+  const độ_dài_chính = số_chữ_số_theo_đài.value
   const chế_độ = chế_độ_theo_đài.value
   const theo_đài_thứ = new Map<
     string,
-    { đài: string; thứ: number; số_kỳ: number; đếm: Map<string, number> }
+    { đài: string; thứ: number; số_kỳ: number; đếm: Map<number, Map<string, number>> }
   >()
   for (const hàng of các_hàng.value) {
     const thứ = new Date(đổi_ngày_thành_số(hàng[1])).getUTCDay()
     const đài = SỬA_TÊN_ĐÀI.find((mục) => mục.đài === hàng[0] && mục.thứ === thứ)?.thành ?? hàng[0]
     const khóa = `${thứ}|${đài}`
-    const nhóm = theo_đài_thứ.get(khóa) ?? { đài, thứ, số_kỳ: 0, đếm: new Map<string, number>() }
+    const nhóm = theo_đài_thứ.get(khóa) ?? {
+      đài,
+      thứ,
+      số_kỳ: 0,
+      đếm: new Map([2, 3, 4].map((độ_dài) => [độ_dài, new Map<string, number>()])),
+    }
     nhóm.số_kỳ++
+    for (const độ_dài of [2, 3, 4])
     for (const giải of hàng[2].split(/\s+/).filter(Boolean)) {
       if (giải.length < độ_dài) continue
       // nhận giải theo độ dài nên không phụ thuộc thứ tự trong sheet: đầu = giải 8 (2 chữ số) khi xem 2 số cuối,
@@ -1440,7 +1453,8 @@ const các_đài_hay_ra = computed<Đài_Hay_Ra[]>(() => {
       if (chế_độ === 'cuối' && !là_cuối) continue
       if (chế_độ === 'đầu_cuối' && !là_đầu && !là_cuối) continue
       const số = giải.slice(-độ_dài)
-      nhóm.đếm.set(số, (nhóm.đếm.get(số) ?? 0) + 1)
+      const đếm = nhóm.đếm.get(độ_dài)!
+      đếm.set(số, (đếm.get(số) ?? 0) + 1)
     }
     theo_đài_thứ.set(khóa, nhóm)
   }
@@ -1449,10 +1463,10 @@ const các_đài_hay_ra = computed<Đài_Hay_Ra[]>(() => {
       đài: nhóm.đài,
       thứ: nhóm.thứ,
       số_kỳ: nhóm.số_kỳ,
-      các_số: [...nhóm.đếm.entries()]
-        .map(([số, số_lần]) => ({ số, số_lần }))
-        .sort((a, b) => b.số_lần - a.số_lần || a.số.localeCompare(b.số))
-        .slice(0, SỐ_HAY_RA_MỖI_ĐÀI.value),
+      các_số: xếp_hay_ra(nhóm.đếm.get(độ_dài_chính)!),
+      dòng_thêm: [2, 3, 4]
+        .filter((độ_dài) => độ_dài !== độ_dài_chính)
+        .map((độ_dài) => ({ độ_dài, các_số: xếp_hay_ra(nhóm.đếm.get(độ_dài)!) })),
     }))
     .sort((a, b) => a.đài.localeCompare(b.đài))
 })
@@ -2557,20 +2571,52 @@ const dòng_giải_3_trùng_đuôi = computed(() => {
       nhóm,
     }
   }
-  const các_ngày = new Set<string>(
-    tất_cả_hàng.value.map((hàng) => hàng[1]).filter((ngày) => !năm_lọc.value || ngày.slice(-4) === năm_lọc.value),
-  )
+  const các_ngày = new Set<string>(tất_cả_hàng.value.map((hàng) => hàng[1]))
   // từ hôm nay đến hết năm nay: các ngày chưa có kết quả vẫn hiển thị (nếu thỏa điều kiện) để biết số cần chú ý
   const hôm_nay = lấy_hôm_nay()
   const cuối_năm = Date.UTC(new Date(hôm_nay).getUTCFullYear(), 11, 31)
   for (let thời_điểm = hôm_nay; thời_điểm <= cuối_năm; thời_điểm += MILI_GIÂY_MỖI_NGÀY) {
-    const ngày = đổi_thời_điểm_thành_ngày(thời_điểm)
-    if (!năm_lọc.value || ngày.slice(-4) === năm_lọc.value) các_ngày.add(ngày)
+    các_ngày.add(đổi_thời_điểm_thành_ngày(thời_điểm))
   }
-  return [...các_ngày]
+  const tất_cả = [...các_ngày]
     .map(dựng)
     .filter((dòng): dòng is Dòng_Giải_3_Trùng_Đuôi => dòng !== null)
+    .sort((x, y) => x.thời_điểm - y.thời_điểm)
+  return tất_cả
+    .filter((dòng) => !năm_lọc.value || dòng.ngày.slice(-4) === năm_lọc.value)
     .sort((x, y) => y.thời_điểm - x.thời_điểm)
+})
+// Mỗi đuôi trùng của từng ngày: tính đến hôm trước đã bao nhiêu ngày chưa ra (2 số cuối của 18 số, mọi đài; 0 = hôm
+// trước có ra). Ngày chưa có kết quả tính theo dữ liệu đã có
+const gan_giải_3_trùng_đuôi = computed(() => {
+  const ra_theo_ngày = new Map<number, Set<string>>()
+  for (const hàng of tất_cả_hàng.value) {
+    const lúc = đổi_ngày_thành_số(hàng[1])
+    const tập = ra_theo_ngày.get(lúc) ?? new Set<string>()
+    for (const giải of hàng[2].split(/\s+/).filter(Boolean)) if (giải.length >= 2) tập.add(giải.slice(-2))
+    ra_theo_ngày.set(lúc, tập)
+  }
+  const cần = new Map<number, string[]>() // ngày -> các đuôi cần tính
+  for (const dòng of dòng_giải_3_trùng_đuôi.value) {
+    cần.set(dòng.thời_điểm, dòng.nhóm.map((nhóm) => nhóm.đuôi))
+  }
+  const lần_cuối = new Map<string, number>()
+  const kết_quả = new Map<string, { chưa_ra: number }>()
+  const ghi = (lúc: number) => {
+    for (const đuôi of cần.get(lúc) ?? []) {
+      const cuối = lần_cuối.get(đuôi)
+      if (cuối === undefined) continue
+      const chưa_ra = Math.round((lúc - cuối) / MILI_GIÂY_MỖI_NGÀY) - 1
+      kết_quả.set(`${đổi_thời_điểm_thành_ngày(lúc)}|${đuôi}`, { chưa_ra })
+    }
+  }
+  for (const lúc of [...ra_theo_ngày.keys()].sort((a, b) => a - b)) {
+    ghi(lúc)
+    for (const số of ra_theo_ngày.get(lúc)!) lần_cuối.set(số, lúc)
+  }
+  // các ngày chưa có kết quả (hôm nay về sau)
+  for (const lúc of cần.keys()) if (!ra_theo_ngày.has(lúc)) ghi(lúc)
+  return kết_quả
 })
 const giải_3_trùng_đuôi_theo_năm = computed(() => {
   const theo_năm = new Map<string, Dòng_Giải_3_Trùng_Đuôi[]>()
@@ -4122,8 +4168,9 @@ const tổng_lộn_cặp = computed(() =>
           lọc thứ
           <select v-model="thứ_lọc_giải_3_vị_trí">
             <option value="">tất cả</option>
+            <!-- chủ nhật đánh dấu * -->
             <option v-for="mục in THỨ_THEO_TUẦN" :key="mục.thứ" :value="mục.thứ">
-              {{ mục.nhãn }}
+              {{ mục.nhãn }}{{ mục.thứ === 0 ? ' *' : '' }}
             </option>
           </select>
         </div>
@@ -4267,6 +4314,9 @@ const tổng_lộn_cặp = computed(() =>
                   <th :style="{ textAlign: 'right', padding: '2px 14px' }">Vốn</th>
                   <th :style="{ textAlign: 'right', padding: '2px 14px' }">Lô trúng</th>
                   <th :style="{ textAlign: 'right', padding: '2px 0 2px 14px' }">Lời/lỗ</th>
+                  <th :style="{ textAlign: 'left', padding: '2px 0 2px 14px' }">
+                    Chưa ra (ngày)
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -4325,6 +4375,17 @@ const tổng_lộn_cặp = computed(() =>
                     }"
                   >
                     {{ dòng.lời_lỗ === null ? '—' : hiện_tiền(dòng.lời_lỗ) }}
+                  </td>
+                  <td :style="{ padding: '2px 0 2px 14px', verticalAlign: 'top', whiteSpace: 'nowrap' }">
+                    <div v-for="nhóm in dòng.nhóm" :key="nhóm.đuôi">
+                      <template v-for="gan in [gan_giải_3_trùng_đuôi.get(`${dòng.ngày}|${nhóm.đuôi}`)]" :key="nhóm.đuôi">
+                        <b>{{ nhóm.đuôi }}</b>:
+                        <template v-if="!gan">—</template>
+                        <template v-else>
+                          chưa ra {{ gan.chưa_ra }} ngày
+                        </template>
+                      </template>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -5518,6 +5579,21 @@ const tổng_lộn_cặp = computed(() =>
                     >
                       <b>{{ mục_số.số }}</b> ({{ mục_số.số_lần }})
                     </span>
+                    <div
+                      v-for="dòng in mục.dòng_thêm"
+                      :key="dòng.độ_dài"
+                      :style="{ marginTop: '2px', opacity: 0.85 }"
+                    >
+                      {{ dòng.độ_dài }} số:
+                      <template v-if="dòng.các_số.length === 0">—</template>
+                      <span
+                        v-for="mục_số in dòng.các_số"
+                        :key="mục_số.số"
+                        :style="{ marginRight: '10px' }"
+                      >
+                        <b>{{ mục_số.số }}</b> ({{ mục_số.số_lần }})
+                      </span>
+                    </div>
                   </td>
                 </tr>
               </tbody>
