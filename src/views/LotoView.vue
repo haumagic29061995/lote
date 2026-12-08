@@ -90,6 +90,25 @@ const nhãn_ngày_cần_mua = (cộng: number) =>
 const xem_năm_khác_cần_mua = computed(
   () => năm_lọc.value !== '' && Number(năm_lọc.value) !== new Date(lấy_hôm_nay()).getUTCFullYear(),
 )
+// Tách 18 số của 1 dòng CSV thành từng giải
+const tách_giải_của_hàng = (hàng: string[]): Số_Cần_Mua_Đài => {
+  const các_giải = hàng[2].split(/\s+/).filter(Boolean)
+  // các số 5 chữ số theo thứ tự trong sheet: giải 1, giải 2, giải 3 (2 số), giải 4 (7 số)
+  const năm_chữ_số = các_giải.filter((giải) => giải.length === 5)
+  return {
+    đài: hàng[0],
+    giải_8: các_giải.find((giải) => giải.length === 2) ?? '',
+    giải_7: các_giải.find((giải) => giải.length === 3) ?? '',
+    // các số 4 chữ số theo thứ tự trong sheet là giải 5 (1 số) rồi giải 6 (3 số)
+    giải_5: các_giải.find((giải) => giải.length === 4) ?? '',
+    giải_4: năm_chữ_số.slice(4),
+    giải_3: năm_chữ_số.slice(2, 4),
+    giải_2: năm_chữ_số[1] ?? '',
+    giải_1: năm_chữ_số[0] ?? '',
+    giải_6: các_giải.filter((giải) => giải.length === 4).slice(1),
+    đặc_biệt: các_giải.find((giải) => giải.length === 6) ?? '',
+  }
+}
 const số_cần_mua = computed(() => {
   const hôm_nay = lấy_hôm_nay()
   const số_ngày_tới = (lúc: number) => Math.round((lúc - hôm_nay) / MILI_GIÂY_MỖI_NGÀY)
@@ -119,26 +138,26 @@ const số_cần_mua = computed(() => {
       const thời_điểm = hôm_nay + cộng * MILI_GIÂY_MỖI_NGÀY
       const ngày = đổi_thời_điểm_thành_ngày(thời_điểm)
       const ngày_năm_trước = lấy_ngày_năm_trước(ngày)
-      const các_đài: Số_Cần_Mua_Đài[] = tất_cả_hàng.value
+      const các_đài = tất_cả_hàng.value
         .filter((hàng) => hàng[1] === ngày_năm_trước)
-        .map((hàng) => {
-          const các_giải = hàng[2].split(/\s+/).filter(Boolean)
-          // các số 5 chữ số theo thứ tự trong sheet: giải 1, giải 2, giải 3 (2 số), giải 4 (7 số)
-          const năm_chữ_số = các_giải.filter((giải) => giải.length === 5)
-          return {
-            đài: hàng[0],
-            giải_8: các_giải.find((giải) => giải.length === 2) ?? '',
-            giải_7: các_giải.find((giải) => giải.length === 3) ?? '',
-            // các số 4 chữ số theo thứ tự trong sheet là giải 5 (1 số) rồi giải 6 (3 số)
-            giải_5: các_giải.find((giải) => giải.length === 4) ?? '',
-            giải_4: năm_chữ_số.slice(4),
-            giải_3: năm_chữ_số.slice(2, 4),
-            giải_2: năm_chữ_số[1] ?? '',
-            giải_1: năm_chữ_số[0] ?? '',
-            giải_6: các_giải.filter((giải) => giải.length === 4).slice(1),
-            đặc_biệt: các_giải.find((giải) => giải.length === 6) ?? '',
-          }
-        })
+        .map(tách_giải_của_hàng)
+      // kết quả thật của ngày đó (nếu đã có) theo đài, để hiện ngay dưới số năm trước cùng đài, cùng giải
+      const kết_quả_theo_đài = new Map(
+        tất_cả_hàng.value
+          .filter((hàng) => hàng[1] === ngày)
+          .map((hàng) => [hàng[0], tách_giải_của_hàng(hàng)] as const),
+      )
+      // mỗi dòng 1 đài: các đài năm trước, thêm đài chỉ có kết quả ngày đó (năm trước không quay)
+      const các_dòng_đài = [
+        ...các_đài.map((đài) => ({
+          đài: đài.đài,
+          năm_trước: đài as Số_Cần_Mua_Đài | undefined,
+          kết_quả: kết_quả_theo_đài.get(đài.đài),
+        })),
+        ...[...kết_quả_theo_đài.values()]
+          .filter((kq) => !các_đài.some((đài) => đài.đài === kq.đài))
+          .map((kq) => ({ đài: kq.đài, năm_trước: undefined, kết_quả: kq })),
+      ]
       const duy_nhất = (lấy: (đài: Số_Cần_Mua_Đài) => string | string[]) =>
         [...new Set(các_đài.flatMap((đài) => lấy(đài)).filter((số) => số !== ''))].sort()
       return {
@@ -148,6 +167,7 @@ const số_cần_mua = computed(() => {
         thời_điểm,
         ngày_năm_trước,
         các_đài,
+        các_dòng_đài,
         mua: {
           giải_8: duy_nhất((đài) => đài.giải_8),
           giải_7: duy_nhất((đài) => đài.giải_7),
@@ -177,86 +197,56 @@ const các_ô_giải_của_đài = (đài: Số_Cần_Mua_Đài) =>
     [đài.giải_1],
     [đài.đặc_biệt],
   ].map((các_số) => các_số.filter((số) => số !== ''))
-// Gạch dưới số cần mua có 2 số cuối trùng giải 8 (đầu) và/hoặc 2 số cuối giải đặc biệt (đuôi)
-const MÀU_TRÚNG_GIẢI_8 = '#f59e0b'
-const MÀU_TRÚNG_ĐẶC_BIỆT = '#0891b2'
-// Năm trước lấy cùng thứ nên đài năm trước thường trùng đài hôm nay: số trúng mà trúng đúng giải 8 / đặc biệt của CÙNG ĐÀI đó
-// thì tô nền thêm (màu nhạt cùng tông với gạch dưới; trúng cả hai cùng đài thì nền 2 màu)
-const NỀN_CÙNG_ĐÀI_GIẢI_8 = '#fde68a'
-const NỀN_CÙNG_ĐÀI_ĐẶC_BIỆT = '#a5f3fc'
-const gạch_dưới_đầu_đuôi = (
-  số: string,
-  kết_quả?: {
-    giải_8: Set<string>
-    đặc_biệt: Set<string>
-    theo_đài: Map<string, { giải_8: string; đặc_biệt: string }>
-  },
-  đài?: string,
-) => {
-  if (!kết_quả) return {}
-  const đuôi = số.slice(-2)
-  const các_màu = [
-    kết_quả.giải_8.has(đuôi) ? MÀU_TRÚNG_GIẢI_8 : '',
-    kết_quả.đặc_biệt.has(đuôi) ? MÀU_TRÚNG_ĐẶC_BIỆT : '',
-  ].filter(Boolean)
-  if (các_màu.length === 0) return {}
-  const cùng_đài = đài ? kết_quả.theo_đài.get(đài) : undefined
-  const các_nền = [
-    cùng_đài?.giải_8 === đuôi ? NỀN_CÙNG_ĐÀI_GIẢI_8 : '',
-    cùng_đài?.đặc_biệt === đuôi ? NỀN_CÙNG_ĐÀI_ĐẶC_BIỆT : '',
-  ].filter(Boolean)
-  return {
-    display: 'inline-block',
-    paddingBottom: '1px',
-    marginBottom: `${3 * các_màu.length}px`,
-    boxShadow: các_màu.map((màu, i) => `0 ${3 * (i + 1)}px 0 ${màu}`).join(', '),
-    ...(các_nền.length && {
-      background:
-        các_nền.length === 2
-          ? `linear-gradient(90deg, ${các_nền[0]} 50%, ${các_nền[1]} 50%)`
-          : các_nền[0],
-      color: '#111827',
-      padding: '0 3px 1px',
-      borderRadius: '3px',
-    }),
-  }
+// 9 ô giải của 1 dòng đài: số năm trước và (nếu ngày đó đã có kết quả) kết quả thật cùng đài, cùng giải
+const các_ô_của_dòng = (dòng: { năm_trước?: Số_Cần_Mua_Đài; kết_quả?: Số_Cần_Mua_Đài }) => {
+  const năm_trước = dòng.năm_trước ? các_ô_giải_của_đài(dòng.năm_trước) : []
+  const kết_quả = dòng.kết_quả ? các_ô_giải_của_đài(dòng.kết_quả) : undefined
+  return Array.from({ length: 9 }, (_, i) => ({
+    năm_trước: năm_trước[i] ?? [],
+    kết_quả: kết_quả?.[i],
+  }))
 }
-// Dòng đã có kết quả thì dò (dòng "Hôm nay" cũng dò ngay khi có dữ liệu hôm nay): chỉ so 2 số cuối của số cần mua với
-// giải 8 (đầu) và 2 số cuối giải đặc biệt (đuôi) của mọi đài ngày đó
-const dò_một_ngày = (dòng: (typeof số_cần_mua.value)[number]) => {
-  const các_hàng = tất_cả_hàng.value.filter((hàng) => hàng[1] === dòng.ngày)
-  // đầu = giải 8, đuôi = 2 số cuối giải đặc biệt của mọi đài ngày đó
-  const giải_8 = new Set<string>()
-  const đặc_biệt = new Set<string>()
-  const theo_đài = new Map<string, { giải_8: string; đặc_biệt: string }>() // tên đài -> giải 8 và đuôi ĐB hôm đó
-  for (const hàng of các_hàng) {
-    const các_giải = hàng[2].split(/\s+/).filter(Boolean)
-    const g8 = các_giải.find((giải) => giải.length === 2) ?? ''
-    const db = các_giải.find((giải) => giải.length === 6)?.slice(-2) ?? ''
-    if (g8) giải_8.add(g8)
-    if (db) đặc_biệt.add(db)
-    theo_đài.set(hàng[0], { giải_8: g8, đặc_biệt: db })
-  }
-  return {
-    có_kết_quả: các_hàng.length > 0,
-    theo_đài,
-    giải_8,
-    đặc_biệt,
-  }
-}
-const dò_theo_dòng = computed(
-  () =>
-    new Map<string, ReturnType<typeof dò_một_ngày>>(
-      số_cần_mua.value
-        .filter(
-          (dòng) =>
-            dòng.cộng < 0 ||
-            // hôm nay: chỉ dò khi đã có dữ liệu kết quả của hôm nay (chưa có thì giữ như cũ, không hiện "chưa có kết quả")
-            (dòng.cộng === 0 && tất_cả_hàng.value.some((hàng) => hàng[1] === dòng.ngày)),
-        )
-        .map((dòng) => [dòng.ngày, dò_một_ngày(dòng)]),
-    ),
+// Lọc theo số cuối và giải: chỉ giữ các dòng đài có số (ở giải đang chọn, trong số năm trước và/hoặc kết quả) có
+// đuôi trùng số cuối đã nhập; ngày không còn dòng nào thì ẩn. Số khớp được tô nền. Ô số cuối trống = không lọc.
+const TÊN_CÁC_GIẢI = [
+  'Giải 8',
+  'Giải 7',
+  'Giải 6',
+  'Giải 5',
+  'Giải 4',
+  'Giải 3',
+  'Giải 2',
+  'Giải 1',
+  'Giải đặc biệt',
+]
+const số_cuối_lọc = ref('')
+const giải_lọc = ref<'' | number>('') // '' = mọi giải, còn lại = vị trí trong TÊN_CÁC_GIẢI
+const lọc_trong = ref<'cả_hai' | 'năm_trước' | 'kết_quả'>('cả_hai')
+const NỀN_SỐ_KHỚP = '#fde68a'
+const số_cuối_đã_nhập = computed(() => số_cuối_lọc.value.replace(/\D/g, ''))
+const số_khớp = (số: string, i: number) =>
+  số_cuối_đã_nhập.value !== '' &&
+  (giải_lọc.value === '' || giải_lọc.value === i) &&
+  số.endsWith(số_cuối_đã_nhập.value)
+const dòng_khớp = (dòng: { năm_trước?: Số_Cần_Mua_Đài; kết_quả?: Số_Cần_Mua_Đài }) =>
+  các_ô_của_dòng(dòng).some(
+    (ô, i) =>
+      (lọc_trong.value !== 'kết_quả' && ô.năm_trước.some((số) => số_khớp(số, i))) ||
+      (lọc_trong.value !== 'năm_trước' && (ô.kết_quả ?? []).some((số) => số_khớp(số, i))),
+  )
+const số_cần_mua_đã_lọc = computed(() =>
+  số_cuối_đã_nhập.value === ''
+    ? số_cần_mua.value
+    : số_cần_mua.value
+        .map((ngày) => ({ ...ngày, các_dòng_đài: ngày.các_dòng_đài.filter(dòng_khớp) }))
+        .filter((ngày) => ngày.các_dòng_đài.length > 0),
 )
+const kiểu_số = (số: string, i: number, nguồn: 'năm_trước' | 'kết_quả') =>
+  lọc_trong.value !== (nguồn === 'năm_trước' ? 'kết_quả' : 'năm_trước') && số_khớp(số, i)
+    ? { background: NỀN_SỐ_KHỚP, color: '#111827', padding: '0 3px', borderRadius: '3px' }
+    : {}
+// Ngày đã có kết quả: dưới số năm trước hiện kết quả thật của cùng đài, cùng giải (màu này)
+const MÀU_KẾT_QUẢ = '#16a34a'
 
 onMounted(async () => {
   try {
@@ -282,7 +272,7 @@ onMounted(async () => {
 })
 
 // Lựa chọn 1: dự đoán phần chục của giải 8 (đầu) và 2 số cuối giải đặc biệt (cuối) từ NGÀY NĂM TRƯỚC (lùi 364 ngày,
-// cùng thứ): lấy phần chục của các số đó ở mọi đài ngày năm trước, xếp theo số lần xuất hiện, chọn K phần chục đầu
+// cùng thứ), NGÀY TUẦN TRƯỚC (lùi 7 ngày) và NGÀY HÔM QUA: lấy phần chục của các số đó ở mọi đài ngày năm trước, xếp theo số lần xuất hiện, chọn K phần chục đầu
 const giải_gần_đây = ref<'cả_hai' | 'giải_8' | 'đặc_biệt'>('cả_hai')
 const SỐ_MỤC_CHỤC = [1, 2, 3, 4]
 const số_chục_gần_đây = ref(2)
@@ -305,8 +295,10 @@ type Dòng_Gần_Đây = {
   chưa_có: boolean
   // giải 8 / đặc biệt (2 số cuối) hôm đó theo từng đài (theo ô chọn giải)
   kết_quả: { đài: string; số: string }[]
-  // Dự đoán từ NGÀY NĂM TRƯỚC (lùi 364 ngày) và từ NGÀY HÔM QUA (ngày liền trước), cùng các cách tính
+  // Dự đoán từ NGÀY NĂM TRƯỚC (lùi 364 ngày), NGÀY TUẦN TRƯỚC (lùi 7 ngày, cùng thứ) và NGÀY HÔM QUA (ngày liền
+  // trước), cùng các cách tính
   năm_trước: Nguồn_Dự_Đoán
+  tuần_trước: Nguồn_Dự_Đoán
   hôm_qua: Nguồn_Dự_Đoán
 }
 // Các cách dự đoán phần chục từ 1 ngày nguồn; trúng = ngày đang xem có giải 8 hoặc 2 số cuối giải đặc biệt của đài nào
@@ -428,6 +420,7 @@ const dòng_gần_đây = computed<Dòng_Gần_Đây[]>(() => {
       chưa_có: các_đài.length === 0,
       kết_quả: các_đài.flatMap((mục) => lấy_số(mục).map((số) => ({ đài: mục.đài, số }))),
       năm_trước: dự_đoán_từ(đổi_ngày_thành_số(lấy_ngày_năm_trước(đổi_thời_điểm_thành_ngày(lúc)))),
+      tuần_trước: dự_đoán_từ(lúc - 7 * MILI_GIÂY_MỖI_NGÀY),
       hôm_qua: dự_đoán_từ(lúc - MILI_GIÂY_MỖI_NGÀY),
     }
   }
@@ -470,6 +463,9 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
   theo_vị_trí((dòng) => dòng.năm_trước.chi_tiết),
   theo_đầu_cuối((dòng) => dòng.năm_trước.các_mục),
   theo_vị_trí((dòng) => dòng.năm_trước.lô),
+  theo_vị_trí((dòng) => dòng.tuần_trước.chi_tiết),
+  theo_đầu_cuối((dòng) => dòng.tuần_trước.các_mục),
+  theo_vị_trí((dòng) => dòng.tuần_trước.lô),
   theo_vị_trí((dòng) => dòng.hôm_qua.chi_tiết),
   theo_đầu_cuối((dòng) => dòng.hôm_qua.các_mục),
   theo_vị_trí((dòng) => dòng.hôm_qua.lô),
@@ -518,25 +514,39 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
             </option>
           </select>
         </div>
+        <div :style="{ marginTop: '6px' }">
+          lọc số cuối
+          <input
+            v-model="số_cuối_lọc"
+            inputmode="numeric"
+            placeholder="vd 03"
+            :style="{ width: '70px' }"
+          />
+          , giải
+          <select v-model="giải_lọc">
+            <option value="">tất cả</option>
+            <option v-for="(tên, i) in TÊN_CÁC_GIẢI" :key="i" :value="i">{{ tên }}</option>
+          </select>
+          , trong
+          <select v-model="lọc_trong">
+            <option value="cả_hai">số năm trước + kết quả</option>
+            <option value="năm_trước">số năm trước</option>
+            <option value="kết_quả">kết quả</option>
+          </select>
+          <button v-if="số_cuối_lọc" :style="{ marginLeft: '6px' }" @click="số_cuối_lọc = ''">
+            bỏ lọc
+          </button>
+          <template v-if="số_cuối_đã_nhập">
+            ({{ số_cần_mua_đã_lọc.length }} ngày,
+            {{ số_cần_mua_đã_lọc.reduce((t, ngày) => t + ngày.các_dòng_đài.length, 0) }} dòng đài)
+          </template>
+        </div>
         <div :style="{ overflowX: 'auto', marginTop: '8px' }">
           <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '18px' }">
             <thead>
               <tr>
                 <th
-                  v-for="tên in [
-                    'Ngày',
-                    'Số lấy từ (năm trước)',
-                    'Đài',
-                    'Giải 8',
-                    'Giải 7',
-                    'Giải 6',
-                    'Giải 5',
-                    'Giải 4',
-                    'Giải 3',
-                    'Giải 2',
-                    'Giải 1',
-                    'Giải đặc biệt',
-                  ]"
+                  v-for="tên in ['Ngày', 'Số lấy từ (năm trước)', 'Đài', ...TÊN_CÁC_GIẢI]"
                   :key="tên"
                   :style="{ textAlign: 'left', padding: '2px 12px', whiteSpace: 'nowrap' }"
                 >
@@ -545,10 +555,11 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
               </tr>
             </thead>
             <tbody>
-              <!-- mỗi ngày chia theo đài: mỗi đài 1 dòng, cột Ngày và Số lấy từ gộp chung -->
-              <template v-for="ngày in số_cần_mua" :key="ngày.ngày">
+              <!-- mỗi ngày chia theo đài: mỗi đài 1 dòng, cột Ngày và Số lấy từ gộp chung; mỗi ô giải hiện số năm
+                   trước, ngày đã có kết quả thì ngay dưới là kết quả thật của cùng đài, cùng giải -->
+              <template v-for="ngày in số_cần_mua_đã_lọc" :key="ngày.ngày">
                 <tr
-                  v-for="(đài, vị_trí_đài) in ngày.các_đài.length ? ngày.các_đài : [null]"
+                  v-for="(đài, vị_trí_đài) in ngày.các_dòng_đài.length ? ngày.các_dòng_đài : [null]"
                   :key="đài?.đài ?? ''"
                   :style="{
                     borderTop:
@@ -559,7 +570,7 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
                 >
                   <td
                     v-if="vị_trí_đài === 0"
-                    :rowspan="Math.max(1, ngày.các_đài.length)"
+                    :rowspan="Math.max(1, ngày.các_dòng_đài.length)"
                     :style="{
                       padding: '4px 12px',
                       whiteSpace: 'nowrap',
@@ -571,31 +582,13 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
                       ><b>{{ ngày.nhãn }}</b
                       ><br /></template
                     >{{ ngày.ngày }} ({{ tên_thứ(ngày.thời_điểm) }})
-                    <template
-                      v-for="(kết_quả, i) in dò_theo_dòng.has(ngày.ngày)
-                        ? [dò_theo_dòng.get(ngày.ngày)!]
-                        : []"
-                      :key="i"
-                    >
-                      <div v-if="!kết_quả.có_kết_quả">chưa có kết quả để dò</div>
-                      <template v-else>
-                        <div>
-                          <span :style="{ borderBottom: `3px solid ${MÀU_TRÚNG_GIẢI_8}` }"
-                            >đầu (giải 8)</span
-                          >
-                          {{ [...kết_quả.giải_8].join(' ') }}
-                          ·
-                          <span :style="{ borderBottom: `3px solid ${MÀU_TRÚNG_ĐẶC_BIỆT}` }"
-                            >đuôi (ĐB)</span
-                          >
-                          {{ [...kết_quả.đặc_biệt].join(' ') }}
-                        </div>
-                      </template>
-                    </template>
+                    <div v-if="ngày.các_dòng_đài.some((dòng) => dòng.kết_quả)">
+                      <span :style="{ color: MÀU_KẾT_QUẢ }">kết quả</span> dưới số năm trước
+                    </div>
                   </td>
                   <td
                     v-if="vị_trí_đài === 0"
-                    :rowspan="Math.max(1, ngày.các_đài.length)"
+                    :rowspan="Math.max(1, ngày.các_dòng_đài.length)"
                     :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }"
                   >
                     {{ ngày.ngày_năm_trước }}
@@ -615,18 +608,27 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
                       {{ đài.đài }}
                     </td>
                     <td
-                      v-for="(các_số, i) in các_ô_giải_của_đài(đài)"
+                      v-for="(ô, i) in các_ô_của_dòng(đài)"
                       :key="i"
                       :style="{ padding: '4px 12px', fontWeight: 'bold', verticalAlign: 'top' }"
                     >
                       <!-- mỗi số 1 dòng để bảng không quá rộng -->
-                      <div v-for="(số, j) in các_số" :key="j">
-                        <span
-                          :style="gạch_dưới_đầu_đuôi(số, dò_theo_dòng.get(ngày.ngày), đài.đài)"
-                          >{{ số }}</span
-                        >
+                      <div v-for="(số, j) in ô.năm_trước" :key="j">
+                        <span :style="kiểu_số(số, i, 'năm_trước')">{{ số }}</span>
                       </div>
-                      <template v-if="các_số.length === 0">—</template>
+                      <template v-if="ô.năm_trước.length === 0">—</template>
+                      <div
+                        v-if="ô.kết_quả"
+                        :style="{
+                          color: MÀU_KẾT_QUẢ,
+                          borderTop: '1px dashed rgba(128, 128, 128, 0.5)',
+                          marginTop: '2px',
+                        }"
+                      >
+                        <div v-for="(số, j) in ô.kết_quả" :key="j">
+                          <span :style="kiểu_số(số, i, 'kết_quả')">{{ số }}</span>
+                        </div>
+                      </div>
                     </td>
                   </template>
                 </tr>
@@ -670,6 +672,9 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
                     'Dự đoán (phần chục) từ năm trước [đầu · cuối]',
                     'Dự đoán (phần chục) từ năm trước [tổng giải 8 · tổng ĐB, % 100]',
                     'Dự đoán (phần chục) từ năm trước [phần chục nhiều nhất]',
+                    'Dự đoán (phần chục) từ tuần trước [đầu · cuối]',
+                    'Dự đoán (phần chục) từ tuần trước [tổng giải 8 · tổng ĐB, % 100]',
+                    'Dự đoán (phần chục) từ tuần trước [phần chục nhiều nhất]',
                     'Dự đoán (phần chục) từ ngày hôm qua [đầu · cuối]',
                     'Dự đoán (phần chục) từ ngày hôm qua [tổng giải 8 · tổng ĐB, % 100]',
                     'Dự đoán (phần chục) từ ngày hôm qua [phần chục nhiều nhất]',
@@ -712,7 +717,7 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
                     {{ mục.đài }} {{ mục.số }}
                   </span>
                 </td>
-                <!-- năm trước [đầu · cuối], [tổng], [lô]; hôm qua [đầu · cuối], [tổng], [lô]
+                <!-- năm trước [đầu · cuối], [tổng], [lô]; tuần trước (lùi 7 ngày) như trên; hôm qua [đầu · cuối], [tổng], [lô]
                      đầu · cuối: phần chục của giải 8 và 2 số cuối ĐB, kèm các số đó
                      lô: phần chục của mọi lô, nhiều nhất đứng đầu; (n) = số lô thuộc phần chục đó
                      tổng: tổng giải 8 % 100 (đầu) và tổng 2 số cuối giải đặc biệt % 100 (cuối) → phần chục -->
@@ -721,6 +726,9 @@ const tổng_kết_các_cột = computed<Dòng_Tổng_Kết[][]>(() => [
                     { kiểu: 'đầu_cuối', nguồn: dòng.năm_trước },
                     { kiểu: 'tổng', nguồn: dòng.năm_trước },
                     { kiểu: 'lô', nguồn: dòng.năm_trước },
+                    { kiểu: 'đầu_cuối', nguồn: dòng.tuần_trước },
+                    { kiểu: 'tổng', nguồn: dòng.tuần_trước },
+                    { kiểu: 'lô', nguồn: dòng.tuần_trước },
                     { kiểu: 'đầu_cuối', nguồn: dòng.hôm_qua },
                     { kiểu: 'tổng', nguồn: dòng.hôm_qua },
                     { kiểu: 'lô', nguồn: dòng.hôm_qua },
