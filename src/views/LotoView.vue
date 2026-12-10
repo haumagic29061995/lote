@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { LINK_CSV_XSMN_THEO_NĂM } from '@/constants/lote'
 import { tách_csv } from '@/composables/loto'
+import { thông_tin_ngày } from '@/composables/canchi'
 
 // Dữ liệu CSV: Tỉnh | Ngày (DD/MM/YYYY) | Kết quả (18 số cách nhau bằng dấu cách)
 const tất_cả_hàng = ref<string[][]>([]) // dữ liệu của mọi năm gộp lại
@@ -456,6 +457,27 @@ onMounted(async () => {
                     {{ ngày.ngày }} ({{ tên_thứ(ngày.thời_điểm) }})
                     <div v-if="ngày.nhãn">
                       <b>{{ ngày.nhãn }}</b>
+                    </div>
+                    <div :style="{ fontSize: '17px' }">
+                      {{ thông_tin_ngày(ngày.thời_điểm).can_chi }}
+                      (mệnh {{ thông_tin_ngày(ngày.thời_điểm).hành }})<br />
+                      số ngày:
+                      <template
+                        v-for="số in [
+                          ...thông_tin_ngày(ngày.thời_điểm).số_tương_sinh,
+                          ...thông_tin_ngày(ngày.thời_điểm).số_tương_trợ,
+                        ]"
+                        :key="số"
+                      >
+                        <span
+                          :style="
+                            số === thông_tin_ngày(ngày.thời_điểm).số_may_mắn
+                              ? { fontWeight: 900, fontSize: '20px', color: MÀU_KẾT_QUẢ }
+                              : { fontWeight: 'normal' }
+                          "
+                          >{{ số }}</span
+                        >{{ ' ' }}
+                      </template>
                     </div>
                     <div v-if="ngày.các_dòng_đài.some((dòng) => dòng.kết_quả)">
                       <span :style="{ color: MÀU_KẾT_QUẢ }">kết quả</span> dưới số năm trước
