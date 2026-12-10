@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { LINK_CSV_XSMN_THEO_NĂM } from '@/constants/lote'
 import { tách_csv } from '@/composables/loto'
@@ -15,7 +15,7 @@ const lấy_ngày_năm_trước = (ngày: string, số_năm = 1) =>
 const đang_tải = ref(true)
 const lỗi = ref('')
 
-type Lựa_Chọn = 'cần_mua' | 'lọc_nhiều_số' | 'tra_lô' | 'dữ_liệu_gốc'
+type Lựa_Chọn = 'cần_mua' | 'dữ_liệu_gốc'
 const lựa_chọn = ref<Lựa_Chọn>('cần_mua')
 // nhãn đầy đủ cho ô chọn ở đầu trang, nhãn ngắn cho hộp nhỏ cố định khi cuộn xuống
 const CÁC_LỰA_CHỌN: { giá_trị: Lựa_Chọn; nhãn: string; nhãn_ngắn: string }[] = [
@@ -23,16 +23,6 @@ const CÁC_LỰA_CHỌN: { giá_trị: Lựa_Chọn; nhãn: string; nhãn_ngắn
     giá_trị: 'cần_mua',
     nhãn: '0. Số cần mua: giải 8, giải 7, giải đặc biệt (hôm nay, ngày mai, ngày mốt)',
     nhãn_ngắn: '0. Số cần mua',
-  },
-  {
-    giá_trị: 'lọc_nhiều_số',
-    nhãn: '1. Lọc nhiều số (ngày có 1 trong các số)',
-    nhãn_ngắn: '1. Lọc nhiều số',
-  },
-  {
-    giá_trị: 'tra_lô',
-    nhãn: '2. Tra lô theo ngày (2 số cuối nào đã ra, nào chưa ra)',
-    nhãn_ngắn: '2. Tra lô',
   },
   { giá_trị: 'dữ_liệu_gốc', nhãn: 'Dữ liệu gốc', nhãn_ngắn: 'Dữ liệu gốc' },
 ]
@@ -300,160 +290,6 @@ const MÀU_KẾT_QUẢ = '#16a34a'
 // Số của 2 năm trước (khi chọn xem cả 2 năm) hiện dưới số 1 năm trước (màu này)
 const MÀU_2_NĂM_TRƯỚC = '#2563eb'
 
-// Lựa chọn 1: nhập từng số rồi Enter để thêm vào danh sách (lưu localStorage, mở lại trang vẫn còn, bấm × để xóa); giữ
-// các ngày mà ít nhất 1 số của 1 đài nào đó (ở giải đang chọn) có đuôi trùng 1 trong các số đã lưu (điều kiện OR);
-// số khớp được tô màu theo số đã lưu
-const KHÓA_LƯU_SỐ_LỌC = 'loto_các_số_lọc'
-const đọc_số_lọc_đã_lưu = (): string[] => {
-  try {
-    const giá_trị: unknown = JSON.parse(localStorage.getItem(KHÓA_LƯU_SỐ_LỌC) ?? '[]')
-    return Array.isArray(giá_trị) ? giá_trị.filter((số) => typeof số === 'string') : []
-  } catch {
-    return []
-  }
-}
-const các_số_lọc = ref<string[]>(đọc_số_lọc_đã_lưu())
-watch(các_số_lọc, (danh_sách) => localStorage.setItem(KHÓA_LƯU_SỐ_LỌC, JSON.stringify(danh_sách)), {
-  deep: true,
-})
-const ô_nhập_số_lọc = ref('')
-// Enter: thêm số đang nhập (dán nhiều số cách nhau bằng dấu cách / dấu phẩy cũng được), bỏ số đã có
-const thêm_số_lọc = () => {
-  for (const số of ô_nhập_số_lọc.value.split(/\D+/).filter((số) => số !== ''))
-    if (!các_số_lọc.value.includes(số)) các_số_lọc.value.push(số)
-  ô_nhập_số_lọc.value = ''
-}
-const xóa_số_lọc = (k: number) => các_số_lọc.value.splice(k, 1)
-const giải_lọc_nhiều_số = ref<'' | number>('') // '' = mọi giải, còn lại = vị trí trong TÊN_CÁC_GIẢI
-const thứ_lọc_nhiều_số = ref<'' | number>('')
-// mỗi số đã nhập 1 màu nền (nhạt, chữ đậm màu tối để đọc rõ), quá số màu thì lặp lại
-const CÁC_NỀN_SỐ_LỌC = ['#fde68a', '#a5f3fc', '#fbcfe8', '#bbf7d0', '#ddd6fe', '#fed7aa', '#e5e7eb']
-// vị trí số đã nhập mà số này khớp (đuôi trùng), -1 = không khớp; số nhập dài hơn được ưu tiên (03 và 103 → 103)
-const vị_trí_số_lọc_khớp = (số: string, i: number) => {
-  if (giải_lọc_nhiều_số.value !== '' && giải_lọc_nhiều_số.value !== i) return -1
-  let tốt_nhất = -1
-  các_số_lọc.value.forEach((số_lọc, k) => {
-    if (số.endsWith(số_lọc) && (tốt_nhất < 0 || số_lọc.length > các_số_lọc.value[tốt_nhất].length))
-      tốt_nhất = k
-  })
-  return tốt_nhất
-}
-const kiểu_số_lọc = (số: string, i: number) => {
-  const k = vị_trí_số_lọc_khớp(số, i)
-  return k < 0
-    ? {}
-    : {
-        background: CÁC_NỀN_SỐ_LỌC[k % CÁC_NỀN_SỐ_LỌC.length],
-        color: '#111827',
-        padding: '0 3px',
-        borderRadius: '3px',
-      }
-}
-const ngày_lọc_nhiều_số = computed(() => {
-  if (các_số_lọc.value.length === 0) return []
-  const theo_ngày = new Map<string, Số_Cần_Mua_Đài[]>()
-  for (const hàng of tất_cả_hàng.value) {
-    if (năm_lọc.value && lấy_năm(hàng) !== năm_lọc.value) continue
-    if (
-      thứ_lọc_nhiều_số.value !== '' &&
-      new Date(đổi_ngày_thành_số(hàng[1])).getUTCDay() !== thứ_lọc_nhiều_số.value
-    )
-      continue
-    const danh_sách = theo_ngày.get(hàng[1]) ?? []
-    danh_sách.push(tách_giải_của_hàng(hàng))
-    theo_ngày.set(hàng[1], danh_sách)
-  }
-  return [...theo_ngày.entries()]
-    .map(([ngày, các_đài]) => {
-      // các số đã nhập có khớp trong ngày này (để hiện tóm tắt), theo thứ tự đã nhập
-      const khớp = new Set<number>()
-      for (const đài of các_đài)
-        các_ô_giải_của_đài(đài).forEach((các_số, i) =>
-          các_số.forEach((số) => {
-            const k = vị_trí_số_lọc_khớp(số, i)
-            if (k >= 0) khớp.add(k)
-          }),
-        )
-      return {
-        ngày,
-        thời_điểm: đổi_ngày_thành_số(ngày),
-        các_đài,
-        khớp: [...khớp].sort((a, b) => a - b),
-      }
-    })
-    .filter((dòng) => dòng.khớp.length > 0)
-    .sort((a, b) => b.thời_điểm - a.thời_điểm)
-})
-// số ngày khớp của từng số đã nhập
-const số_ngày_khớp_theo_số = computed(() =>
-  các_số_lọc.value.map(
-    (_, k) => ngày_lọc_nhiều_số.value.filter((dòng) => dòng.khớp.includes(k)).length,
-  ),
-)
-
-// Lựa chọn 2: chọn 1 hoặc nhiều ngày (lưu localStorage), lấy 2 số cuối của mọi giải ở mọi đài trong các ngày đó (lô).
-// Điều kiện OR: lô đã ra = có ra ở ít nhất 1 ngày đã chọn; chưa ra = không ra ở ngày nào. Dùng dữ liệu của mọi năm.
-const KHÓA_LƯU_NGÀY_TRA_LÔ = 'loto_các_ngày_tra_lô'
-const đọc_ngày_tra_lô_đã_lưu = (): string[] => {
-  try {
-    const giá_trị: unknown = JSON.parse(localStorage.getItem(KHÓA_LƯU_NGÀY_TRA_LÔ) ?? '[]')
-    return Array.isArray(giá_trị)
-      ? giá_trị.filter((ngày) => typeof ngày === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ngày))
-      : []
-  } catch {
-    return []
-  }
-}
-const các_ngày_tra_lô = ref<string[]>(đọc_ngày_tra_lô_đã_lưu()) // dạng YYYY-MM-DD (giá trị của ô chọn ngày)
-watch(
-  các_ngày_tra_lô,
-  (danh_sách) => localStorage.setItem(KHÓA_LƯU_NGÀY_TRA_LÔ, JSON.stringify(danh_sách)),
-  { deep: true },
-)
-const ô_chọn_ngày = ref('')
-const đổi_iso_thành_số = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number)
-  return Date.UTC(y, m - 1, d)
-}
-const thêm_ngày_tra_lô = () => {
-  if (ô_chọn_ngày.value && !các_ngày_tra_lô.value.includes(ô_chọn_ngày.value)) {
-    các_ngày_tra_lô.value.push(ô_chọn_ngày.value)
-    các_ngày_tra_lô.value.sort().reverse() // ngày mới nhất ở đầu
-  }
-  ô_chọn_ngày.value = ''
-}
-const xóa_ngày_tra_lô = (k: number) => các_ngày_tra_lô.value.splice(k, 1)
-const kết_quả_tra_lô = computed(() => {
-  const đếm = new Map<string, number>() // lô -> số lần ra trong các ngày đã chọn
-  const theo_ngày = các_ngày_tra_lô.value.map((iso) => {
-    const thời_điểm = đổi_iso_thành_số(iso)
-    const các_hàng_của_ngày = tất_cả_hàng.value.filter(
-      (hàng) => đổi_ngày_thành_số(hàng[1]) === thời_điểm,
-    )
-    const ra = new Set<string>()
-    for (const hàng of các_hàng_của_ngày)
-      for (const giải of hàng[2].split(/\s+/))
-        if (/^\d{2,}$/.test(giải)) {
-          const lô = giải.slice(-2)
-          ra.add(lô)
-          đếm.set(lô, (đếm.get(lô) ?? 0) + 1)
-        }
-    return {
-      iso,
-      thời_điểm,
-      ngày: đổi_thời_điểm_thành_ngày(thời_điểm),
-      số_đài: các_hàng_của_ngày.length,
-      số_lô_ra: ra.size,
-    }
-  })
-  const tất_cả_lô = Array.from({ length: 100 }, (_, n) => hai_chữ_số(n))
-  return {
-    theo_ngày,
-    đã_ra: tất_cả_lô.filter((lô) => đếm.has(lô)).map((lô) => ({ lô, lần: đếm.get(lô) ?? 0 })),
-    chưa_ra: tất_cả_lô.filter((lô) => !đếm.has(lô)),
-  }
-})
-
 onMounted(async () => {
   try {
     const các_phần = await Promise.all(
@@ -617,10 +453,10 @@ onMounted(async () => {
                       color: ngày.nhãn === 'Hôm nay' ? '#16a34a' : 'inherit',
                     }"
                   >
-                    <template v-if="ngày.nhãn"
-                      ><b>{{ ngày.nhãn }}</b
-                      ><br /></template
-                    >{{ ngày.ngày }} ({{ tên_thứ(ngày.thời_điểm) }})
+                    {{ ngày.ngày }} ({{ tên_thứ(ngày.thời_điểm) }})
+                    <div v-if="ngày.nhãn">
+                      <b>{{ ngày.nhãn }}</b>
+                    </div>
                     <div v-if="ngày.các_dòng_đài.some((dòng) => dòng.kết_quả)">
                       <span :style="{ color: MÀU_KẾT_QUẢ }">kết quả</span> dưới số năm trước
                     </div>
@@ -665,7 +501,10 @@ onMounted(async () => {
                       >
                       <div
                         v-if="ô.năm_trước_2.length"
-                        :style="{ color: MÀU_2_NĂM_TRƯỚC, marginTop: ô.năm_trước.length ? '2px' : '0' }"
+                        :style="{
+                          color: MÀU_2_NĂM_TRƯỚC,
+                          marginTop: ô.năm_trước.length ? '2px' : '0',
+                        }"
                       >
                         <div v-for="(số, j) in ô.năm_trước_2" :key="j">
                           <span :style="kiểu_số(số, i, 'năm_trước')">{{ số }}</span>
@@ -683,243 +522,6 @@ onMounted(async () => {
             </tbody>
           </table>
         </div>
-      </template>
-
-      <template v-else-if="lựa_chọn === 'lọc_nhiều_số'">
-        <div :style="{ marginTop: '6px' }">
-          thêm số
-          <input
-            v-model="ô_nhập_số_lọc"
-            inputmode="numeric"
-            placeholder="nhập số rồi Enter"
-            :style="{ width: '150px' }"
-            @keydown.enter="thêm_số_lọc"
-          />
-          , giải
-          <select v-model="giải_lọc_nhiều_số">
-            <option value="">tất cả</option>
-            <option v-for="(tên, i) in TÊN_CÁC_GIẢI" :key="i" :value="i">{{ tên }}</option>
-          </select>
-          , lọc thứ
-          <select v-model="thứ_lọc_nhiều_số">
-            <option value="">tất cả</option>
-            <option v-for="mục in THỨ_THEO_TUẦN" :key="mục.thứ" :value="mục.thứ">
-              {{ mục.nhãn }}
-            </option>
-          </select>
-          {{ năm_lọc ? `(năm ${năm_lọc})` : '(tất cả các năm)' }}
-        </div>
-        <!-- các số đã lưu (localStorage), mỗi số đúng màu tô trong bảng, bấm × để xóa -->
-        <div v-if="các_số_lọc.length" :style="{ marginTop: '6px' }">
-          đã lưu:
-          <span
-            v-for="(số_lọc, k) in các_số_lọc"
-            :key="số_lọc"
-            :style="{
-              display: 'inline-block',
-              margin: '2px 6px 2px 0',
-              background: CÁC_NỀN_SỐ_LỌC[k % CÁC_NỀN_SỐ_LỌC.length],
-              color: '#111827',
-              padding: '0 2px 0 6px',
-              borderRadius: '4px',
-              fontWeight: 'bold',
-            }"
-          >
-            {{ số_lọc }}
-            <button
-              :title="`xóa ${số_lọc}`"
-              :style="{
-                border: 'none',
-                background: 'transparent',
-                color: '#111827',
-                cursor: 'pointer',
-                fontWeight: 'bold',
-                padding: '0 4px',
-              }"
-              @click="xóa_số_lọc(k)"
-            >
-              ×
-            </button>
-          </span>
-          <button :style="{ marginLeft: '4px' }" @click="các_số_lọc = []">xóa hết</button>
-        </div>
-        <div v-if="các_số_lọc.length === 0" :style="{ marginTop: '8px' }">
-          Nhập các số cần tìm (so theo số cuối: 03 khớp 103, 25603...)
-        </div>
-        <template v-else>
-          <!-- tóm tắt: mỗi số đã nhập (màu của nó) xuất hiện trong bao nhiêu ngày -->
-          <div :style="{ marginTop: '6px' }">
-            {{ ngày_lọc_nhiều_số.length }} ngày có ít nhất 1 số:
-            <span
-              v-for="(số_lọc, k) in các_số_lọc"
-              :key="số_lọc"
-              :style="{ marginRight: '10px', whiteSpace: 'nowrap' }"
-            >
-              <b
-                :style="{
-                  background: CÁC_NỀN_SỐ_LỌC[k % CÁC_NỀN_SỐ_LỌC.length],
-                  color: '#111827',
-                  padding: '0 3px',
-                  borderRadius: '3px',
-                }"
-                >{{ số_lọc }}</b
-              >
-              {{ số_ngày_khớp_theo_số[k] }} ngày
-            </span>
-          </div>
-          <div :style="{ overflowX: 'auto', marginTop: '8px' }">
-            <table
-              :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '18px' }"
-            >
-              <thead>
-                <tr>
-                  <th
-                    v-for="tên in ['Ngày', 'Số khớp', 'Đài', ...TÊN_CÁC_GIẢI]"
-                    :key="tên"
-                    :style="{ textAlign: 'left', padding: '2px 12px', whiteSpace: 'nowrap' }"
-                  >
-                    {{ tên }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <template v-for="ngày in ngày_lọc_nhiều_số" :key="ngày.ngày">
-                  <tr
-                    v-for="(đài, vị_trí_đài) in ngày.các_đài"
-                    :key="đài.đài"
-                    :style="{
-                      borderTop:
-                        vị_trí_đài === 0
-                          ? '1px solid currentColor'
-                          : '1px dashed rgba(128, 128, 128, 0.5)',
-                    }"
-                  >
-                    <td
-                      v-if="vị_trí_đài === 0"
-                      :rowspan="ngày.các_đài.length"
-                      :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }"
-                    >
-                      {{ ngày.ngày }}<br />({{ tên_thứ(ngày.thời_điểm) }})
-                    </td>
-                    <td
-                      v-if="vị_trí_đài === 0"
-                      :rowspan="ngày.các_đài.length"
-                      :style="{ padding: '4px 12px', verticalAlign: 'top', fontWeight: 'bold' }"
-                    >
-                      <div v-for="k in ngày.khớp" :key="k">
-                        <span
-                          :style="{
-                            background: CÁC_NỀN_SỐ_LỌC[k % CÁC_NỀN_SỐ_LỌC.length],
-                            color: '#111827',
-                            padding: '0 3px',
-                            borderRadius: '3px',
-                          }"
-                          >{{ các_số_lọc[k] }}</span
-                        >
-                      </div>
-                    </td>
-                    <td
-                      :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }"
-                    >
-                      {{ đài.đài }}
-                    </td>
-                    <td
-                      v-for="(các_số, i) in các_ô_giải_của_đài(đài)"
-                      :key="i"
-                      :style="{ padding: '4px 12px', fontWeight: 'bold', verticalAlign: 'top' }"
-                    >
-                      <div v-for="(số, j) in các_số" :key="j">
-                        <span :style="kiểu_số_lọc(số, i)">{{ số }}</span>
-                      </div>
-                      <template v-if="các_số.length === 0">—</template>
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
-        </template>
-      </template>
-
-      <template v-else-if="lựa_chọn === 'tra_lô'">
-        <div :style="{ marginTop: '6px' }">
-          chọn ngày
-          <input v-model="ô_chọn_ngày" type="date" @keydown.enter="thêm_ngày_tra_lô" />
-          <button :style="{ marginLeft: '6px' }" :disabled="!ô_chọn_ngày" @click="thêm_ngày_tra_lô">
-            thêm
-          </button>
-          (chọn được nhiều ngày, tính theo điều kiện OR, dùng dữ liệu của mọi năm)
-        </div>
-        <!-- các ngày đã lưu (localStorage), bấm × để xóa -->
-        <div v-if="các_ngày_tra_lô.length" :style="{ marginTop: '6px' }">
-          đã lưu:
-          <span
-            v-for="(kq, k) in kết_quả_tra_lô.theo_ngày"
-            :key="kq.iso"
-            :style="{
-              display: 'inline-block',
-              margin: '2px 6px 2px 0',
-              background: kq.số_đài ? '#e5e7eb' : '#fecaca',
-              color: '#111827',
-              padding: '0 2px 0 6px',
-              borderRadius: '4px',
-              fontWeight: 'bold',
-            }"
-          >
-            {{ kq.ngày }} ({{ tên_thứ(kq.thời_điểm) }})
-            <span v-if="kq.số_đài" :style="{ fontWeight: 'normal' }">
-              · {{ kq.số_đài }} đài, {{ kq.số_lô_ra }} lô
-            </span>
-            <span v-else :style="{ fontWeight: 'normal' }">· chưa có dữ liệu</span>
-            <button
-              :title="`xóa ${kq.ngày}`"
-              :style="{
-                border: 'none',
-                background: 'transparent',
-                color: '#111827',
-                cursor: 'pointer',
-                fontWeight: 'bold',
-                padding: '0 4px',
-              }"
-              @click="xóa_ngày_tra_lô(k)"
-            >
-              ×
-            </button>
-          </span>
-          <button :style="{ marginLeft: '4px' }" @click="các_ngày_tra_lô = []">xóa hết</button>
-        </div>
-        <div v-if="các_ngày_tra_lô.length === 0" :style="{ marginTop: '8px' }">
-          Chọn ngày cần tra để xem 2 số cuối (lô) nào đã ra, nào chưa ra
-        </div>
-        <template v-else>
-          <div :style="{ marginTop: '10px' }">
-            <b :style="{ color: MÀU_KẾT_QUẢ }">Đã ra ({{ kết_quả_tra_lô.đã_ra.length }}/100)</b>
-            <span :style="{ opacity: 0.7 }"> (số nhỏ = số lần ra)</span>
-          </div>
-          <div :style="{ fontFamily: 'monospace', fontSize: '20px', fontWeight: 'bold' }">
-            <span
-              v-for="mục in kết_quả_tra_lô.đã_ra"
-              :key="mục.lô"
-              :style="{ display: 'inline-block', margin: '3px 10px 3px 0', color: MÀU_KẾT_QUẢ }"
-            >
-              {{ mục.lô }}<sub :style="{ fontSize: '12px', opacity: 0.8 }">{{ mục.lần }}</sub>
-            </span>
-            <template v-if="kết_quả_tra_lô.đã_ra.length === 0">—</template>
-          </div>
-          <div :style="{ marginTop: '10px' }">
-            <b :style="{ color: '#dc2626' }">Chưa ra ({{ kết_quả_tra_lô.chưa_ra.length }}/100)</b>
-          </div>
-          <div :style="{ fontFamily: 'monospace', fontSize: '20px', fontWeight: 'bold' }">
-            <span
-              v-for="lô in kết_quả_tra_lô.chưa_ra"
-              :key="lô"
-              :style="{ display: 'inline-block', margin: '3px 10px 3px 0', color: '#dc2626' }"
-            >
-              {{ lô }}
-            </span>
-            <template v-if="kết_quả_tra_lô.chưa_ra.length === 0">—</template>
-          </div>
-        </template>
       </template>
 
       <template v-else>
