@@ -53,6 +53,9 @@ const HÀNH_SINH_RA: Record<Hành, Hành> = {
   Mộc: 'Thủy',
   Hỏa: 'Mộc',
 }
+// Thiên Can của từng chữ số theo Hà Đồ (0 = 10 = Kỷ)
+const CAN_CỦA_SỐ = ['Kỷ', 'Nhâm', 'Bính', 'Giáp', 'Canh', 'Mậu', 'Quý', 'Đinh', 'Ất', 'Tân']
+export const can_của_số = (số: string) => [...số].map((c) => CAN_CỦA_SỐ[Number(c)]).join(' ')
 const ghép_cặp = ([a, b]: [number, number]) => [`${a}${b}`, `${b}${a}`]
 
 // thời_điểm: mili giây UTC lúc 0 giờ của ngày dương lịch
@@ -65,6 +68,10 @@ export const thông_tin_ngày = (thời_điểm: number) => {
   const [nạp_âm, hành] = NẠP_ÂM[Math.floor(vị_trí / 2)]
   const hành_sinh = HÀNH_SINH_RA[hành]
   const số_tương_sinh = ghép_cặp(SỐ_CỦA_HÀNH[hành_sinh])
+  const số_tương_trợ = ghép_cặp(SỐ_CỦA_HÀNH[hành])
+  // cùng quy tắc Âm/Dương của Thiên Can: Can Âm số cuối chẵn, Can Dương số cuối lẻ
+  const chọn_theo_can = (cặp: string[]) =>
+    cặp.find((số) => Number(số[1]) % 2 === (can % 2 === 1 ? 0 : 1)) ?? cặp[0]
   return {
     can_chi: `${CAN[can]} ${CHI[chi]}`,
     nạp_âm,
@@ -72,11 +79,12 @@ export const thông_tin_ngày = (thời_điểm: number) => {
     hành_sinh,
     // số may mắn nhất: trong cặp tương sinh, "Dương trước, Âm sau" - chữ số hàng chục là Dương (lẻ), hàng đơn vị
     // hợp Âm/Dương của Thiên Can ngày (Can Âm: số cuối chẵn, Can Dương: số cuối lẻ). Vd Đinh Tỵ (Âm), Thổ ← Hỏa → 72
-    số_may_mắn:
-      số_tương_sinh.find((số) => Number(số[1]) % 2 === (can % 2 === 1 ? 0 : 1)) ?? số_tương_sinh[0],
+    số_may_mắn: chọn_theo_can(số_tương_sinh),
+    // số phụ may mắn: cùng quy tắc, chọn trong cặp tương trợ
+    số_phụ_may_mắn: chọn_theo_can(số_tương_trợ),
     // tương sinh: số của hành sinh ra hành ngày (vd ngày Thổ ← Hỏa: 27, 72)
     số_tương_sinh,
     // tương trợ: số của chính hành ngày (vd ngày Thổ: 05, 50)
-    số_tương_trợ: ghép_cặp(SỐ_CỦA_HÀNH[hành]),
+    số_tương_trợ,
   }
 }
