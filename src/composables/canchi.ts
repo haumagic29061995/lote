@@ -53,10 +53,105 @@ const HÀNH_SINH_RA: Record<Hành, Hành> = {
   Mộc: 'Thủy',
   Hỏa: 'Mộc',
 }
-// Thiên Can của từng chữ số theo Hà Đồ (0 = 10 = Kỷ)
-const CAN_CỦA_SỐ = ['Kỷ', 'Nhâm', 'Bính', 'Giáp', 'Canh', 'Mậu', 'Quý', 'Đinh', 'Ất', 'Tân']
+// Thiên Can của từng chữ số theo Hà Đồ (0 = 10 = Kỷ): số lẻ (số trời) là Can Dương, số chẵn (số đất) là Can Âm
+const CAN_CỦA_SỐ = ['Kỷ', 'Nhâm', 'Đinh', 'Giáp', 'Tân', 'Mậu', 'Quý', 'Bính', 'Ất', 'Canh']
 export const can_của_số = (số: string) => [...số].map((c) => CAN_CỦA_SỐ[Number(c)]).join(' ')
 const ghép_cặp = ([a, b]: [number, number]) => [`${a}${b}`, `${b}${a}`]
+
+// Âm lịch Việt Nam (thuật toán Hồ Ngọc Đức, múi giờ +7)
+const MÚI_GIỜ = 7
+const jdn_của_ngày = (thời_điểm: number) => Math.floor(thời_điểm / 86_400_000) + 2_440_588
+const jdn_từ_ngày = (d: number, m: number, y: number) => jdn_của_ngày(Date.UTC(y, m - 1, d))
+// Ngày (JDN) có trăng non thứ k tính từ trăng non 1/1/1900
+const ngày_trăng_non = (k: number) => {
+  const T = k / 1236.85
+  const T2 = T * T
+  const T3 = T2 * T
+  const dr = Math.PI / 180
+  let Jd1 = 2415020.75933 + 29.53058868 * k + 0.0001178 * T2 - 0.000000155 * T3
+  Jd1 += 0.00033 * Math.sin((166.56 + 132.87 * T - 0.009173 * T2) * dr)
+  const M = 359.2242 + 29.10535608 * k - 0.0000333 * T2 - 0.00000347 * T3
+  const Mpr = 306.0253 + 385.81691806 * k + 0.0107306 * T2 + 0.00001236 * T3
+  const F = 21.2964 + 390.67050646 * k - 0.0016528 * T2 - 0.00000239 * T3
+  let C1 = (0.1734 - 0.000393 * T) * Math.sin(M * dr) + 0.0021 * Math.sin(2 * dr * M)
+  C1 = C1 - 0.4068 * Math.sin(Mpr * dr) + 0.0161 * Math.sin(dr * 2 * Mpr)
+  C1 = C1 - 0.0004 * Math.sin(dr * 3 * Mpr)
+  C1 = C1 + 0.0104 * Math.sin(dr * 2 * F) - 0.0051 * Math.sin(dr * (M + Mpr))
+  C1 = C1 - 0.0074 * Math.sin(dr * (M - Mpr)) + 0.0004 * Math.sin(dr * (2 * F + M))
+  C1 = C1 - 0.0004 * Math.sin(dr * (2 * F - M)) - 0.0006 * Math.sin(dr * (2 * F + Mpr))
+  C1 = C1 + 0.001 * Math.sin(dr * (2 * F - Mpr)) + 0.0005 * Math.sin(dr * (2 * Mpr + M))
+  const deltat =
+    T < -11
+      ? 0.001 + 0.000839 * T + 0.0002261 * T2 - 0.00000845 * T3 - 0.000000081 * T * T3
+      : -0.000278 + 0.000265 * T + 0.000262 * T2
+  return Math.floor(Jd1 + C1 - deltat + 0.5 + MÚI_GIỜ / 24)
+}
+// Cung hoàng đạo (0–11, mỗi cung 30°) của mặt trời lúc 0 giờ ngày jdn
+const cung_mặt_trời = (jdn: number) => {
+  const T = (jdn - 2451545.5 - MÚI_GIỜ / 24) / 36525
+  const T2 = T * T
+  const dr = Math.PI / 180
+  const M = 357.5291 + 35999.0503 * T - 0.0001559 * T2 - 0.00000048 * T * T2
+  const L0 = 280.46645 + 36000.76983 * T + 0.0003032 * T2
+  let DL = (1.9146 - 0.004817 * T - 0.000014 * T2) * Math.sin(dr * M)
+  DL += (0.019993 - 0.000101 * T) * Math.sin(dr * 2 * M) + 0.00029 * Math.sin(dr * 3 * M)
+  let L = (L0 + DL) * dr
+  L -= Math.PI * 2 * Math.floor(L / (Math.PI * 2))
+  return Math.floor((L / Math.PI) * 6)
+}
+// Ngày bắt đầu tháng 11 âm lịch (tháng có Đông chí) của năm dương y
+const ngày_đầu_tháng_11 = (y: number) => {
+  const off = jdn_từ_ngày(31, 12, y) - 2415021
+  const k = Math.floor(off / 29.530588853)
+  const nm = ngày_trăng_non(k)
+  return cung_mặt_trời(nm) >= 9 ? ngày_trăng_non(k - 1) : nm
+}
+// Vị trí tháng nhuận (tháng không có trung khí) tính từ sau tháng 11
+const vị_trí_tháng_nhuận = (a11: number) => {
+  const k = Math.floor((a11 - 2415021.076998695) / 29.530588853 + 0.5)
+  let last = 0
+  let i = 1
+  let arc = cung_mặt_trời(ngày_trăng_non(k + i))
+  do {
+    last = arc
+    i++
+    arc = cung_mặt_trời(ngày_trăng_non(k + i))
+  } while (arc !== last && i < 14)
+  return i - 1
+}
+export const ngày_âm_lịch = (thời_điểm: number) => {
+  const jdn = jdn_của_ngày(thời_điểm)
+  const năm_dương = new Date(thời_điểm).getUTCFullYear()
+  const k = Math.floor((jdn - 2415021.076998695) / 29.530588853)
+  let đầu_tháng = ngày_trăng_non(k + 1)
+  if (đầu_tháng > jdn) đầu_tháng = ngày_trăng_non(k)
+  let a11 = ngày_đầu_tháng_11(năm_dương)
+  let b11 = a11
+  let năm: number
+  if (a11 >= đầu_tháng) {
+    năm = năm_dương
+    a11 = ngày_đầu_tháng_11(năm_dương - 1)
+  } else {
+    năm = năm_dương + 1
+    b11 = ngày_đầu_tháng_11(năm_dương + 1)
+  }
+  const ngày = jdn - đầu_tháng + 1
+  const chênh = Math.floor((đầu_tháng - a11) / 29)
+  let nhuận = false
+  let tháng = chênh + 11
+  if (b11 - a11 > 365) {
+    const vị_trí_nhuận = vị_trí_tháng_nhuận(a11)
+    if (chênh >= vị_trí_nhuận) {
+      tháng = chênh + 10
+      if (chênh === vị_trí_nhuận) nhuận = true
+    }
+  }
+  if (tháng > 12) tháng -= 12
+  if (tháng >= 11 && chênh < 4) năm -= 1
+  // Can Chi của năm âm lịch (vd 2026: Bính Ngọ)
+  const can_chi_năm = `${CAN[(năm + 6) % 10]} ${CHI[(năm + 8) % 12]}`
+  return { ngày, tháng, năm, nhuận, can_chi_năm }
+}
 
 // thời_điểm: mili giây UTC lúc 0 giờ của ngày dương lịch
 export const thông_tin_ngày = (thời_điểm: number) => {

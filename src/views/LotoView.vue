@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { LINK_CSV_XSMN_THEO_NĂM } from '@/constants/lote'
 import { tách_csv } from '@/composables/loto'
-import { can_của_số, thông_tin_ngày } from '@/composables/canchi'
+import { can_của_số, ngày_âm_lịch, thông_tin_ngày } from '@/composables/canchi'
 
 // Dữ liệu CSV: Tỉnh | Ngày (DD/MM/YYYY) | Kết quả (18 số cách nhau bằng dấu cách)
 const tất_cả_hàng = ref<string[][]>([]) // dữ liệu của mọi năm gộp lại
@@ -332,26 +332,41 @@ const tạo_nhóm_tổng_hợp = () => {
     kỳ_vọng_mỗi_số: 0,
   }
 }
-const tổng_hợp_gạch_dưới = computed(() => {
-  const nhóm = { mua: tạo_nhóm_tổng_hợp(), không_mua: tạo_nhóm_tổng_hợp() }
-  for (const ngày of số_cần_mua_đã_lọc.value) {
-    const mục = lô_2_con_theo_ngày.value.get(ngày.ngày)
-    if (!mục || mục.lô.size === 0) continue
-    const thông_tin = thông_tin_ngày(ngày.thời_điểm)
-    const khác = (cặp: string[], số: string) => cặp.find((x) => x !== số) ?? số
-    const đích = số_may_mắn_trùng_năm_trước(ngày).length ? nhóm.mua : nhóm.không_mua
-    const ghi = (loại: 'chính' | 'chính_phụ' | 'phụ_chính' | 'phụ', số: string) => {
-      const lần = mục.lô.get(số) ?? 0
-      if (lần > 0) đích[loại].ngày++
-      đích[loại].lô += lần
-    }
-    đích.số_ngày++
-    ghi('chính', thông_tin.số_may_mắn)
-    ghi('chính_phụ', khác(thông_tin.số_tương_sinh, thông_tin.số_may_mắn))
-    ghi('phụ_chính', thông_tin.số_phụ_may_mắn)
-    ghi('phụ', khác(thông_tin.số_tương_trợ, thông_tin.số_phụ_may_mắn))
-    đích.kỳ_vọng_mỗi_số += 1 - Math.pow(0.99, 18 * mục.số_đài)
+// Cộng 1 ngày (đã có kết quả) vào nhóm; ngày chưa có kết quả thì bỏ qua
+const cộng_ngày_vào_nhóm = (
+  đích: ReturnType<typeof tạo_nhóm_tổng_hợp>,
+  ngày: { ngày: string; thời_điểm: number },
+) => {
+  const mục = lô_2_con_theo_ngày.value.get(ngày.ngày)
+  if (!mục || mục.lô.size === 0) return
+  const thông_tin = thông_tin_ngày(ngày.thời_điểm)
+  const khác = (cặp: string[], số: string) => cặp.find((x) => x !== số) ?? số
+  const ghi = (loại: 'chính' | 'chính_phụ' | 'phụ_chính' | 'phụ', số: string) => {
+    const lần = mục.lô.get(số) ?? 0
+    if (lần > 0) đích[loại].ngày++
+    đích[loại].lô += lần
   }
+  đích.số_ngày++
+  ghi('chính', thông_tin.số_may_mắn)
+  ghi('chính_phụ', khác(thông_tin.số_tương_sinh, thông_tin.số_may_mắn))
+  ghi('phụ_chính', thông_tin.số_phụ_may_mắn)
+  ghi('phụ', khác(thông_tin.số_tương_trợ, thông_tin.số_phụ_may_mắn))
+  đích.kỳ_vọng_mỗi_số += 1 - Math.pow(0.99, 18 * mục.số_đài)
+}
+// Có check: tách MUA / KHÔNG MUA theo số năm trước có ra không; bỏ check: gộp mọi ngày thành 1 nhóm, không xét năm trước
+const tổng_hợp_theo_năm_trước = ref(true)
+const tổng_hợp_gạch_dưới = computed(() => {
+  if (!tổng_hợp_theo_năm_trước.value) {
+    const tất_cả = tạo_nhóm_tổng_hợp()
+    for (const ngày of số_cần_mua_đã_lọc.value) cộng_ngày_vào_nhóm(tất_cả, ngày)
+    return {
+      tổng_ngày: tất_cả.số_ngày,
+      các_nhóm: [{ tên: 'TẤT CẢ NGÀY', màu: MÀU_KẾT_QUẢ, ...tất_cả }],
+    }
+  }
+  const nhóm = { mua: tạo_nhóm_tổng_hợp(), không_mua: tạo_nhóm_tổng_hợp() }
+  for (const ngày of số_cần_mua_đã_lọc.value)
+    cộng_ngày_vào_nhóm(số_may_mắn_trùng_năm_trước(ngày).length ? nhóm.mua : nhóm.không_mua, ngày)
   return {
     tổng_ngày: nhóm.mua.số_ngày + nhóm.không_mua.số_ngày,
     các_nhóm: [
@@ -509,6 +524,10 @@ onMounted(async () => {
         </div>
         <div v-if="tổng_hợp_gạch_dưới.tổng_ngày" :style="{ marginTop: '6px' }">
           Tổng hợp (số ngày gạch dưới / số ngày của nhóm / số lô đã ra):
+          <label :style="{ marginLeft: '8px', whiteSpace: 'nowrap' }">
+            <input v-model="tổng_hợp_theo_năm_trước" type="checkbox" />
+            tách MUA / KHÔNG MUA theo năm trước có ra không
+          </label>
           <div
             v-for="nhóm in tổng_hợp_gạch_dưới.các_nhóm"
             :key="nhóm.tên"
@@ -571,6 +590,15 @@ onMounted(async () => {
                     }"
                   >
                     {{ ngày.ngày }} ({{ tên_thứ(ngày.thời_điểm) }})
+                    <div
+                      v-for="âm in [ngày_âm_lịch(ngày.thời_điểm)]"
+                      :key="âm.tháng"
+                      :style="{ fontSize: '14px', opacity: 0.75 }"
+                    >
+                      âm lịch: {{ String(âm.ngày).padStart(2, '0') }}/{{
+                        String(âm.tháng).padStart(2, '0')
+                      }}/{{ âm.năm }}{{ âm.nhuận ? ' (tháng nhuận)' : '' }} - năm {{ âm.can_chi_năm }}
+                    </div>
                     <div v-if="ngày.nhãn">
                       <b>{{ ngày.nhãn }}</b>
                     </div>
