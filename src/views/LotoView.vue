@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { LINK_CSV_XSMN_THEO_NĂM } from '@/constants/lote'
 import { tách_csv } from '@/composables/loto'
-import { can_của_số, ngày_âm_lịch, thông_tin_ngày } from '@/composables/canchi'
+import { bát_quái_ngày, can_của_số, ngày_âm_lịch, thông_tin_ngày } from '@/composables/canchi'
 
 // Dữ liệu CSV: Tỉnh | Ngày (DD/MM/YYYY) | Kết quả (18 số cách nhau bằng dấu cách)
 const tất_cả_hàng = ref<string[][]>([]) // dữ liệu của mọi năm gộp lại
@@ -275,13 +275,24 @@ const dòng_khớp = (dòng: Dòng_Đài) =>
         [...ô.năm_trước, ...ô.năm_trước_2].some((số) => số_khớp(số, i))) ||
       (lọc_trong.value !== 'năm_trước' && (ô.kết_quả ?? []).some((số) => số_khớp(số, i))),
   )
-const số_cần_mua_đã_lọc = computed(() =>
+// Lọc ngày theo nhãn cát hung của Mai Hoa (Thể – Dụng); mặc định chọn cả 4
+const CÁC_NHÃN_CÁT_HUNG = ['Đại cát', 'Cát', 'Hao', 'Hung'] as const
+const nhãn_cát_hung_được_chọn = ref<string[]>([...CÁC_NHÃN_CÁT_HUNG])
+const số_cần_mua_theo_số_cuối = computed(() =>
   số_cuối_đã_nhập.value === ''
     ? số_cần_mua.value
     : số_cần_mua.value
         .map((ngày) => ({ ...ngày, các_dòng_đài: ngày.các_dòng_đài.filter(dòng_khớp) }))
         .filter((ngày) => ngày.các_dòng_đài.length > 0),
 )
+const số_cần_mua_đã_lọc = computed(() => {
+  const theo_số_cuối = số_cần_mua_theo_số_cuối.value
+  return nhãn_cát_hung_được_chọn.value.length === CÁC_NHÃN_CÁT_HUNG.length
+    ? theo_số_cuối
+    : theo_số_cuối.filter((ngày) =>
+        nhãn_cát_hung_được_chọn.value.includes(bát_quái_ngày(ngày.thời_điểm).mai_hoa.cát_hung),
+      )
+})
 const kiểu_số = (số: string, i: number, nguồn: 'năm_trước' | 'kết_quả') =>
   lọc_trong.value !== (nguồn === 'năm_trước' ? 'kết_quả' : 'năm_trước') && số_khớp(số, i)
     ? { background: NỀN_SỐ_KHỚP, color: '#111827', padding: '0 3px', borderRadius: '3px' }
@@ -318,71 +329,30 @@ const số_may_mắn_trùng_năm_trước = (ngày: { ngày: string; thời_đi�
   const lô_2_năm = lấy_lô(các_ô.flatMap((ô) => ô.năm_trước_2))
   return bốn_số.filter((số) => lô_1_năm.has(số) && (số_năm_lùi.value === 1 || lô_2_năm.has(số)))
 }
-// Tổng hợp trên các ngày đang hiển thị mà đã có kết quả, tách 2 nhóm theo quyết định: MUA và KHÔNG MUA.
-// Mỗi loại số: số ngày gạch dưới (có trong lô 2 con của ngày) / số ngày của nhóm / số lô 2 con đã ra (cộng mọi giải, mọi đài).
-// Kèm mức ngẫu nhiên: mỗi số xác suất 1 - 0,99^(18 × số đài) ra ít nhất 1 lần trong ngày
-const tạo_nhóm_tổng_hợp = () => {
-  const mới = () => ({ ngày: 0, lô: 0 })
-  return {
-    số_ngày: 0,
-    chính: mới(),
-    chính_phụ: mới(),
-    phụ_chính: mới(),
-    phụ: mới(),
-    kỳ_vọng_mỗi_số: 0,
+// Số mai hoa theo từng nhãn cát hung (không phụ thuộc ô chọn): số ngày gạch dưới / số ngày có kết quả / số lô đã ra
+const mai_hoa_theo_nhãn = computed(() => {
+  const theo_nhãn = new Map(CÁC_NHÃN_CÁT_HUNG.map((nhãn) => [nhãn, { số_ngày: 0, ngày: 0, lô: 0 }]))
+  for (const ngày of số_cần_mua_theo_số_cuối.value) {
+    const mục = lô_2_con_theo_ngày.value.get(ngày.ngày)
+    if (!mục || mục.lô.size === 0) continue
+    const mai_hoa = bát_quái_ngày(ngày.thời_điểm).mai_hoa
+    const đích = theo_nhãn.get(mai_hoa.cát_hung)
+    if (!đích) continue
+    const lần = mục.lô.get(mai_hoa.số) ?? 0
+    đích.số_ngày++
+    if (lần > 0) đích.ngày++
+    đích.lô += lần
   }
-}
-// Cộng 1 ngày (đã có kết quả) vào nhóm; ngày chưa có kết quả thì bỏ qua
-const cộng_ngày_vào_nhóm = (
-  đích: ReturnType<typeof tạo_nhóm_tổng_hợp>,
-  ngày: { ngày: string; thời_điểm: number },
-) => {
-  const mục = lô_2_con_theo_ngày.value.get(ngày.ngày)
-  if (!mục || mục.lô.size === 0) return
-  const thông_tin = thông_tin_ngày(ngày.thời_điểm)
-  const khác = (cặp: string[], số: string) => cặp.find((x) => x !== số) ?? số
-  const ghi = (loại: 'chính' | 'chính_phụ' | 'phụ_chính' | 'phụ', số: string) => {
-    const lần = mục.lô.get(số) ?? 0
-    if (lần > 0) đích[loại].ngày++
-    đích[loại].lô += lần
-  }
-  đích.số_ngày++
-  ghi('chính', thông_tin.số_may_mắn)
-  ghi('chính_phụ', khác(thông_tin.số_tương_sinh, thông_tin.số_may_mắn))
-  ghi('phụ_chính', thông_tin.số_phụ_may_mắn)
-  ghi('phụ', khác(thông_tin.số_tương_trợ, thông_tin.số_phụ_may_mắn))
-  đích.kỳ_vọng_mỗi_số += 1 - Math.pow(0.99, 18 * mục.số_đài)
-}
-// Có check: tách MUA / KHÔNG MUA theo số năm trước có ra không; bỏ check: gộp mọi ngày thành 1 nhóm, không xét năm trước
-const tổng_hợp_theo_năm_trước = ref(true)
-const tổng_hợp_gạch_dưới = computed(() => {
-  if (!tổng_hợp_theo_năm_trước.value) {
-    const tất_cả = tạo_nhóm_tổng_hợp()
-    for (const ngày of số_cần_mua_đã_lọc.value) cộng_ngày_vào_nhóm(tất_cả, ngày)
-    return {
-      tổng_ngày: tất_cả.số_ngày,
-      các_nhóm: [{ tên: 'TẤT CẢ NGÀY', màu: MÀU_KẾT_QUẢ, ...tất_cả }],
-    }
-  }
-  const nhóm = { mua: tạo_nhóm_tổng_hợp(), không_mua: tạo_nhóm_tổng_hợp() }
-  for (const ngày of số_cần_mua_đã_lọc.value)
-    cộng_ngày_vào_nhóm(số_may_mắn_trùng_năm_trước(ngày).length ? nhóm.mua : nhóm.không_mua, ngày)
-  return {
-    tổng_ngày: nhóm.mua.số_ngày + nhóm.không_mua.số_ngày,
-    các_nhóm: [
-      { tên: 'MUA', màu: MÀU_KẾT_QUẢ, ...nhóm.mua },
-      { tên: 'KHÔNG MUA', màu: '#dc2626', ...nhóm.không_mua },
-    ],
-  }
+  return CÁC_NHÃN_CÁT_HUNG.map((nhãn) => ({ nhãn, ...theo_nhãn.get(nhãn)! }))
 })
 const kiểu_số_của_ngày = (
   số: string,
   vị_trí_số: number,
   ngày: { ngày: string; thời_điểm: number },
+  cách: { số_may_mắn: string; số_phụ_may_mắn: string },
 ) => {
-  const thông_tin = thông_tin_ngày(ngày.thời_điểm)
-  const là_chính = số === thông_tin.số_may_mắn
-  const là_phụ = số === thông_tin.số_phụ_may_mắn
+  const là_chính = số === cách.số_may_mắn
+  const là_phụ = số === cách.số_phụ_may_mắn
   const đã_ra = lô_2_con_theo_ngày.value.get(ngày.ngày)?.lô.has(số) ?? false
   const kiểu = là_chính
     ? { fontWeight: 900, fontSize: '20px', color: MÀU_KẾT_QUẢ }
@@ -418,11 +388,24 @@ onMounted(async () => {
     đang_tải.value = false
   }
 })
+// Đếm ngược tới mùng 1 tháng giêng âm lịch gần nhất (tính từ hôm nay)
+const đếm_ngược_tết = computed(() => {
+  const hôm_nay = lấy_hôm_nay()
+  for (let cộng = 0; cộng <= 400; cộng++) {
+    const âm = ngày_âm_lịch(hôm_nay + cộng * MILI_GIÂY_MỖI_NGÀY)
+    if (âm.ngày === 1 && âm.tháng === 1 && !âm.nhuận) {
+      return {
+        nhãn: cộng === 0 ? 'hôm nay là mùng 1 Tết' : `còn ${cộng} ngày nữa tới Tết`,
+      }
+    }
+  }
+  return { nhãn: '' }
+})
 </script>
 
 <template>
   <div :style="{ padding: '12px', fontSize: '17px' }">
-    <h3>Loto</h3>
+    <h3>Loto - {{ đếm_ngược_tết.nhãn }}</h3>
 
     <div v-if="đang_tải">Đang tải...</div>
     <div v-else-if="lỗi" :style="{ color: '#dc2626' }">{{ lỗi }}</div>
@@ -522,35 +505,29 @@ onMounted(async () => {
             {{ số_cần_mua_đã_lọc.reduce((t, ngày) => t + ngày.các_dòng_đài.length, 0) }} dòng đài)
           </template>
         </div>
-        <div v-if="tổng_hợp_gạch_dưới.tổng_ngày" :style="{ marginTop: '6px' }">
-          Tổng hợp (số ngày gạch dưới / số ngày của nhóm / số lô đã ra):
-          <label :style="{ marginLeft: '8px', whiteSpace: 'nowrap' }">
-            <input v-model="tổng_hợp_theo_năm_trước" type="checkbox" />
-            tách MUA / KHÔNG MUA theo năm trước có ra không
-          </label>
-          <div
-            v-for="nhóm in tổng_hợp_gạch_dưới.các_nhóm"
-            :key="nhóm.tên"
-            :style="{ marginTop: '4px' }"
+        <div :style="{ marginTop: '6px' }">
+          lọc mai hoa
+          <label
+            v-for="nhãn in CÁC_NHÃN_CÁT_HUNG"
+            :key="nhãn"
+            :style="{ marginLeft: '8px', whiteSpace: 'nowrap' }"
           >
-            <b :style="{ color: nhóm.màu }">{{ nhóm.tên }}: {{ nhóm.số_ngày }} ngày</b>
-            <template v-if="nhóm.số_ngày">
-              <div>số chính: {{ nhóm.chính.ngày }} / {{ nhóm.số_ngày }} / {{ nhóm.chính.lô }}</div>
-              <div>
-                số chính phụ: {{ nhóm.chính_phụ.ngày }} / {{ nhóm.số_ngày }} /
-                {{ nhóm.chính_phụ.lô }}
-              </div>
-              <div>
-                số phụ chính: {{ nhóm.phụ_chính.ngày }} / {{ nhóm.số_ngày }} /
-                {{ nhóm.phụ_chính.lô }}
-              </div>
-              <div>số phụ: {{ nhóm.phụ.ngày }} / {{ nhóm.số_ngày }} / {{ nhóm.phụ.lô }}</div>
-              <div :style="{ opacity: 0.7 }">
-                mức ngẫu nhiên: khoảng {{ nhóm.kỳ_vọng_mỗi_số.toFixed(1) }} /
-                {{ nhóm.số_ngày }} ngày mỗi số
-              </div>
-            </template>
-          </div>
+            <input v-model="nhãn_cát_hung_được_chọn" type="checkbox" :value="nhãn" />
+            {{ nhãn }}
+          </label>
+          <template v-if="nhãn_cát_hung_được_chọn.length < CÁC_NHÃN_CÁT_HUNG.length">
+            ({{ số_cần_mua_đã_lọc.length }} ngày)
+          </template>
+        </div>
+        <div :style="{ marginTop: '4px' }">
+          số mai hoa theo nhãn (ngày gạch dưới / ngày có kết quả / số lô):
+          <span
+            v-for="mục in mai_hoa_theo_nhãn"
+            :key="mục.nhãn"
+            :style="{ marginLeft: '10px', whiteSpace: 'nowrap' }"
+          >
+            <b>{{ mục.nhãn }}</b> {{ mục.ngày }} / {{ mục.số_ngày }} / {{ mục.lô }}
+          </span>
         </div>
         <div :style="{ overflowX: 'auto', marginTop: '8px' }">
           <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '18px' }">
@@ -597,28 +574,60 @@ onMounted(async () => {
                     >
                       âm lịch: {{ String(âm.ngày).padStart(2, '0') }}/{{
                         String(âm.tháng).padStart(2, '0')
-                      }}/{{ âm.năm }}{{ âm.nhuận ? ' (tháng nhuận)' : '' }} - năm {{ âm.can_chi_năm }}
+                      }}/{{ âm.năm }}{{ âm.nhuận ? ' (tháng nhuận)' : '' }} - năm
+                      {{ âm.can_chi_năm }}
                     </div>
                     <div v-if="ngày.nhãn">
                       <b>{{ ngày.nhãn }}</b>
                     </div>
                     <div :style="{ fontSize: '17px' }">
                       {{ thông_tin_ngày(ngày.thời_điểm).can_chi }}
-                      (mệnh {{ thông_tin_ngày(ngày.thời_điểm).hành }})<br />
-                      số ngày:
-                      <template
-                        v-for="(số, vị_trí_số) in [
-                          ...thông_tin_ngày(ngày.thời_điểm).số_tương_sinh,
-                          ...thông_tin_ngày(ngày.thời_điểm).số_tương_trợ,
-                        ]"
-                        :key="số"
+                      <div v-for="cách in thông_tin_ngày(ngày.thời_điểm).các_cách" :key="cách.tên">
+                        {{ cách.tên }} ({{ cách.hành }}):
+                        <template
+                          v-for="(số, vị_trí_số) in [...cách.số_tương_sinh, ...cách.số_tương_trợ]"
+                          :key="số"
+                        >
+                          <!-- 2 số đầu (tương sinh) là số chính; 2 số sau (tương trợ) là số phụ: nhỏ và mờ -->
+                          <span :style="kiểu_số_của_ngày(số, vị_trí_số, ngày, cách)">{{ số }}</span
+                          ><span :style="{ fontSize: '13px', opacity: vị_trí_số < 2 ? 0.8 : 0.5 }">
+                            ({{ can_của_số(số) }})</span
+                          >{{ ' ' }}
+                        </template>
+                      </div>
+                    </div>
+                    <div
+                      v-for="quẻ in [bát_quái_ngày(ngày.thời_điểm)]"
+                      :key="quẻ.mai_hoa.số"
+                      :style="{ fontSize: '14px' }"
+                    >
+                      bát quái theo chi: {{ quẻ.theo_chi.quẻ.tên }} ({{ quẻ.theo_chi.quẻ.hành }}) →
+                      <b>{{ quẻ.theo_chi.số }}</b
+                      ><br />
+                      bát quái theo can: {{ quẻ.theo_can.quẻ.tên }} ({{ quẻ.theo_can.quẻ.hành }}) →
+                      <b>{{ quẻ.theo_can.số }}</b
+                      ><br />
+                      mai hoa: {{ quẻ.mai_hoa.thượng.tên }} / {{ quẻ.mai_hoa.hạ.tên }}, hào động
+                      {{ quẻ.mai_hoa.hào_động }} →
+                      <b
+                        :style="{
+                          textDecoration: lô_2_con_theo_ngày.get(ngày.ngày)?.lô.has(quẻ.mai_hoa.số)
+                            ? 'underline'
+                            : 'none',
+                        }"
+                        >{{ quẻ.mai_hoa.số }}</b
+                      ><br />
+                      thể {{ quẻ.mai_hoa.thể.tên }} ({{ quẻ.mai_hoa.thể.hành }}) – dụng
+                      {{ quẻ.mai_hoa.dụng.tên }} ({{ quẻ.mai_hoa.dụng.hành }}):
+                      <b
+                        :style="{
+                          color:
+                            quẻ.mai_hoa.cát_hung === 'Đại cát' || quẻ.mai_hoa.cát_hung === 'Cát'
+                              ? MÀU_KẾT_QUẢ
+                              : '#dc2626',
+                        }"
+                        >{{ quẻ.mai_hoa.cát_hung }}</b
                       >
-                        <!-- 2 số đầu (tương sinh) là số chính; 2 số sau (tương trợ) là số phụ: nhỏ và mờ -->
-                        <span :style="kiểu_số_của_ngày(số, vị_trí_số, ngày)">{{ số }}</span
-                        ><span :style="{ fontSize: '13px', opacity: vị_trí_số < 2 ? 0.8 : 0.5 }">
-                          ({{ can_của_số(số) }})</span
-                        >{{ ' ' }}
-                      </template>
                     </div>
                     <div
                       v-for="trùng in [số_may_mắn_trùng_năm_trước(ngày)]"
@@ -640,11 +649,63 @@ onMounted(async () => {
                     :rowspan="Math.max(1, ngày.các_dòng_đài.length)"
                     :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }"
                   >
-                    {{ ngày.ngày_năm_trước }}
-                    ({{ tên_thứ(đổi_ngày_thành_số(ngày.ngày_năm_trước)) }})
-                    <div v-if="ngày.ngày_2_năm_trước" :style="{ color: MÀU_2_NĂM_TRƯỚC }">
-                      {{ ngày.ngày_2_năm_trước }}
-                      ({{ tên_thứ(đổi_ngày_thành_số(ngày.ngày_2_năm_trước)) }})
+                    <!-- mỗi ngày nguồn (1 năm trước, và 2 năm trước nếu chọn) hiện đủ như cột Ngày: âm lịch, can chi, số ngày -->
+                    <div
+                      v-for="(nguồn, k) in [
+                        { ngày: ngày.ngày_năm_trước, màu: undefined },
+                        ...(ngày.ngày_2_năm_trước
+                          ? [{ ngày: ngày.ngày_2_năm_trước, màu: MÀU_2_NĂM_TRƯỚC }]
+                          : []),
+                      ]"
+                      :key="nguồn.ngày"
+                      :style="{ color: nguồn.màu, marginTop: k ? '6px' : '0' }"
+                    >
+                      {{ nguồn.ngày }}
+                      ({{ tên_thứ(đổi_ngày_thành_số(nguồn.ngày)) }})
+                      <template
+                        v-for="thời_điểm in [đổi_ngày_thành_số(nguồn.ngày)]"
+                        :key="thời_điểm"
+                      >
+                        <div
+                          v-for="âm in [ngày_âm_lịch(thời_điểm)]"
+                          :key="âm.tháng"
+                          :style="{ fontSize: '14px', opacity: 0.75 }"
+                        >
+                          âm lịch: {{ String(âm.ngày).padStart(2, '0') }}/{{
+                            String(âm.tháng).padStart(2, '0')
+                          }}/{{ âm.năm }}{{ âm.nhuận ? ' (tháng nhuận)' : '' }} - năm
+                          {{ âm.can_chi_năm }}
+                        </div>
+                        <div :style="{ fontSize: '17px' }">
+                          {{ thông_tin_ngày(thời_điểm).can_chi }}
+                          <div v-for="cách in thông_tin_ngày(thời_điểm).các_cách" :key="cách.tên">
+                            {{ cách.tên }} ({{ cách.hành }}):
+                            <template
+                              v-for="(số, vị_trí_số) in [
+                                ...cách.số_tương_sinh,
+                                ...cách.số_tương_trợ,
+                              ]"
+                              :key="số"
+                            >
+                              <span
+                                :style="
+                                  kiểu_số_của_ngày(
+                                    số,
+                                    vị_trí_số,
+                                    { ngày: nguồn.ngày, thời_điểm },
+                                    cách,
+                                  )
+                                "
+                                >{{ số }}</span
+                              ><span
+                                :style="{ fontSize: '13px', opacity: vị_trí_số < 2 ? 0.8 : 0.5 }"
+                              >
+                                ({{ can_của_số(số) }})</span
+                              >{{ ' ' }}
+                            </template>
+                          </div>
+                        </div>
+                      </template>
                     </div>
                   </td>
                   <td

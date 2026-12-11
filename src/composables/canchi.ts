@@ -56,6 +56,34 @@ const HÀNH_SINH_RA: Record<Hành, Hành> = {
 // Thiên Can của từng chữ số theo Hà Đồ (0 = 10 = Kỷ): số lẻ (số trời) là Can Dương, số chẵn (số đất) là Can Âm
 const CAN_CỦA_SỐ = ['Kỷ', 'Nhâm', 'Đinh', 'Giáp', 'Tân', 'Mậu', 'Quý', 'Bính', 'Ất', 'Canh']
 export const can_của_số = (số: string) => [...số].map((c) => CAN_CỦA_SỐ[Number(c)]).join(' ')
+// Hành riêng của Thiên Can (Giáp Ất Mộc, Bính Đinh Hỏa, Mậu Kỷ Thổ, Canh Tân Kim, Nhâm Quý Thủy)
+const HÀNH_CỦA_CAN: Hành[] = [
+  'Mộc',
+  'Mộc',
+  'Hỏa',
+  'Hỏa',
+  'Thổ',
+  'Thổ',
+  'Kim',
+  'Kim',
+  'Thủy',
+  'Thủy',
+]
+// Hành riêng của Địa Chi, thứ tự Tý → Hợi
+const HÀNH_CỦA_CHI: Hành[] = [
+  'Thủy',
+  'Thổ',
+  'Mộc',
+  'Mộc',
+  'Thổ',
+  'Hỏa',
+  'Hỏa',
+  'Thổ',
+  'Kim',
+  'Kim',
+  'Thổ',
+  'Thủy',
+]
 const ghép_cặp = ([a, b]: [number, number]) => [`${a}${b}`, `${b}${a}`]
 
 // Âm lịch Việt Nam (thuật toán Hồ Ngọc Đức, múi giờ +7)
@@ -154,6 +182,29 @@ export const ngày_âm_lịch = (thời_điểm: number) => {
 }
 
 // thời_điểm: mili giây UTC lúc 0 giờ của ngày dương lịch
+// Bộ số của 1 ngày theo 1 hành: 2 số tương sinh (hành sinh ra hành đó) + 2 số tương trợ (chính hành đó).
+// Thiên Can ngày quyết định Âm/Dương khi chọn số chính và số phụ: Can Âm số cuối chẵn, Can Dương số cuối lẻ
+const bộ_số_theo_hành = (tên: string, hành: Hành, can: number) => {
+  const hành_sinh = HÀNH_SINH_RA[hành]
+  const số_tương_sinh = ghép_cặp(SỐ_CỦA_HÀNH[hành_sinh])
+  const số_tương_trợ = ghép_cặp(SỐ_CỦA_HÀNH[hành])
+  const chọn_theo_can = (cặp: string[]) =>
+    cặp.find((số) => Number(số[1]) % 2 === (can % 2 === 1 ? 0 : 1)) ?? cặp[0]
+  return {
+    tên,
+    hành,
+    hành_sinh,
+    // tương sinh: số của hành sinh ra hành ngày (vd ngày Thổ ← Hỏa: 27, 72)
+    số_tương_sinh,
+    // tương trợ: số của chính hành ngày (vd ngày Thổ: 05, 50)
+    số_tương_trợ,
+    // số may mắn nhất: chọn trong cặp tương sinh ("Dương trước, Âm sau"). Vd Đinh Tỵ (Âm), Thổ ← Hỏa → 72
+    số_may_mắn: chọn_theo_can(số_tương_sinh),
+    // số phụ may mắn: cùng quy tắc, chọn trong cặp tương trợ
+    số_phụ_may_mắn: chọn_theo_can(số_tương_trợ),
+  }
+}
+
 export const thông_tin_ngày = (thời_điểm: number) => {
   const jdn = Math.floor(thời_điểm / 86_400_000) + 2_440_588
   const can = (jdn + 9) % 10
@@ -161,25 +212,110 @@ export const thông_tin_ngày = (thời_điểm: number) => {
   const vị_trí =
     Array.from({ length: 60 }, (_, i) => i).find((i) => i % 10 === can && i % 12 === chi) ?? 0
   const [nạp_âm, hành] = NẠP_ÂM[Math.floor(vị_trí / 2)]
-  const hành_sinh = HÀNH_SINH_RA[hành]
-  const số_tương_sinh = ghép_cặp(SỐ_CỦA_HÀNH[hành_sinh])
-  const số_tương_trợ = ghép_cặp(SỐ_CỦA_HÀNH[hành])
-  // cùng quy tắc Âm/Dương của Thiên Can: Can Âm số cuối chẵn, Can Dương số cuối lẻ
-  const chọn_theo_can = (cặp: string[]) =>
-    cặp.find((số) => Number(số[1]) % 2 === (can % 2 === 1 ? 0 : 1)) ?? cặp[0]
+  const hành_can = HÀNH_CỦA_CAN[can]
+  const hành_chi = HÀNH_CỦA_CHI[chi]
+  // 3 cách tính số: theo nạp âm (đổi 2 ngày một lần), theo hành Địa Chi (đổi mỗi ngày), theo hành Thiên Can (đổi 2 ngày một lần)
+  const nạp_âm_số = bộ_số_theo_hành(`nạp âm ${nạp_âm}`, hành, can)
+  const địa_chi_số = bộ_số_theo_hành(`hành địa chi ${CHI[chi]}`, hành_chi, can)
+  const thiên_can_số = bộ_số_theo_hành(`hành thiên can ${CAN[can]}`, hành_can, can)
   return {
+    // bộ số dùng để quyết định MUA: theo hành Địa Chi
+    ...địa_chi_số,
     can_chi: `${CAN[can]} ${CHI[chi]}`,
     nạp_âm,
     hành,
-    hành_sinh,
-    // số may mắn nhất: trong cặp tương sinh, "Dương trước, Âm sau" - chữ số hàng chục là Dương (lẻ), hàng đơn vị
-    // hợp Âm/Dương của Thiên Can ngày (Can Âm: số cuối chẵn, Can Dương: số cuối lẻ). Vd Đinh Tỵ (Âm), Thổ ← Hỏa → 72
-    số_may_mắn: chọn_theo_can(số_tương_sinh),
-    // số phụ may mắn: cùng quy tắc, chọn trong cặp tương trợ
-    số_phụ_may_mắn: chọn_theo_can(số_tương_trợ),
-    // tương sinh: số của hành sinh ra hành ngày (vd ngày Thổ ← Hỏa: 27, 72)
-    số_tương_sinh,
-    // tương trợ: số của chính hành ngày (vd ngày Thổ: 05, 50)
-    số_tương_trợ,
+    hành_can,
+    hành_chi,
+    các_cách: [nạp_âm_số, địa_chi_số, thiên_can_số],
+  }
+}
+
+// ===== Bát Quái =====
+// Hậu Thiên (Lạc Thư): số và hành của từng quẻ
+const QUẺ_HẬU_THIÊN: Record<string, { số: number; hành: Hành }> = {
+  Khảm: { số: 1, hành: 'Thủy' },
+  Khôn: { số: 2, hành: 'Thổ' },
+  Chấn: { số: 3, hành: 'Mộc' },
+  Tốn: { số: 4, hành: 'Mộc' },
+  Càn: { số: 6, hành: 'Kim' },
+  Đoài: { số: 7, hành: 'Kim' },
+  Cấn: { số: 8, hành: 'Thổ' },
+  Ly: { số: 9, hành: 'Hỏa' },
+}
+// Quẻ theo Địa Chi (Hậu Thiên), thứ tự Tý → Hợi
+const QUẺ_THEO_CHI = [
+  'Khảm',
+  'Cấn',
+  'Cấn',
+  'Chấn',
+  'Tốn',
+  'Tốn',
+  'Ly',
+  'Khôn',
+  'Khôn',
+  'Đoài',
+  'Càn',
+  'Càn',
+]
+// Quẻ theo Thiên Can (Nạp Giáp), thứ tự Giáp → Quý
+const QUẺ_THEO_CAN = ['Càn', 'Khôn', 'Cấn', 'Đoài', 'Khảm', 'Ly', 'Chấn', 'Tốn', 'Càn', 'Khôn']
+// Tiên Thiên dùng cho Mai Hoa Dịch Số: 1 Càn, 2 Đoài, 3 Ly, 4 Chấn, 5 Tốn, 6 Khảm, 7 Cấn, 8 Khôn
+const QUẺ_TIÊN_THIÊN = ['Khôn', 'Càn', 'Đoài', 'Ly', 'Chấn', 'Tốn', 'Khảm', 'Cấn']
+// giờ quay số XSMN khoảng 16h15 = giờ Thân (số 9 trong thứ tự Tý = 1)
+const SỐ_GIỜ_QUAY_SỐ = 9
+const quẻ_có_số = (tên: string) => ({ tên, ...QUẺ_HẬU_THIÊN[tên] })
+
+const HÀNH_SINH: Record<Hành, Hành> = {
+  Mộc: 'Hỏa',
+  Hỏa: 'Thổ',
+  Thổ: 'Kim',
+  Kim: 'Thủy',
+  Thủy: 'Mộc',
+}
+const HÀNH_KHẮC: Record<Hành, Hành> = {
+  Mộc: 'Thổ',
+  Thổ: 'Thủy',
+  Thủy: 'Hỏa',
+  Hỏa: 'Kim',
+  Kim: 'Mộc',
+}
+
+// Luận Thể – Dụng: quẻ có hào động là Dụng, quẻ còn lại là Thể
+export type CátHung = 'Đại cát' | 'Cát' | 'Hao' | 'Hung'
+const luận_thể_dụng = (thể: Hành, dụng: Hành): CátHung => {
+  if (HÀNH_SINH[dụng] === thể) return 'Đại cát'
+  if (thể === dụng || HÀNH_KHẮC[thể] === dụng) return 'Cát'
+  if (HÀNH_SINH[thể] === dụng) return 'Hao'
+  return 'Hung'
+}
+
+// 3 cách tính quẻ của ngày. Mỗi cách trả tên quẻ, số Lạc Thư và hành của quẻ; số = số Lạc Thư (Mai Hoa: số quẻ thượng + hạ)
+export const bát_quái_ngày = (thời_điểm: number) => {
+  const jdn = jdn_của_ngày(thời_điểm)
+  const can = (jdn + 9) % 10
+  const chi = (jdn + 1) % 12
+  const âm = ngày_âm_lịch(thời_điểm)
+  const quẻ_chi = quẻ_có_số(QUẺ_THEO_CHI[chi])
+  const quẻ_can = quẻ_có_số(QUẺ_THEO_CAN[can])
+  // Mai Hoa Dịch Số theo ngày: thượng = (chi năm + tháng + ngày) % 8, hạ = (… + giờ) % 8, hào động = (… + giờ) % 6
+  const chi_năm = ((âm.năm + 8) % 12) + 1
+  const tổng = chi_năm + âm.tháng + âm.ngày
+  const thượng = quẻ_có_số(QUẺ_TIÊN_THIÊN[tổng % 8])
+  const hạ = quẻ_có_số(QUẺ_TIÊN_THIÊN[(tổng + SỐ_GIỜ_QUAY_SỐ) % 8])
+  const hào_động = (tổng + SỐ_GIỜ_QUAY_SỐ) % 6 || 6
+  const dụng = hào_động <= 3 ? hạ : thượng
+  const thể = hào_động <= 3 ? thượng : hạ
+  return {
+    theo_chi: { quẻ: quẻ_chi, số: String(quẻ_chi.số) },
+    theo_can: { quẻ: quẻ_can, số: String(quẻ_can.số) },
+    mai_hoa: {
+      thượng,
+      hạ,
+      hào_động,
+      số: `${thượng.số}${hạ.số}`,
+      thể,
+      dụng,
+      cát_hung: luận_thể_dụng(thể.hành, dụng.hành),
+    },
   }
 }
