@@ -16,7 +16,6 @@ type Lựa_Chọn =
   | 'bảng_tổng_hợp'
   | 'dự_đoán_số_chục'
   | 'thống_kê_cát_hung'
-  | 'số_ba_con'
   | 'hàng_chục'
   | 'đếm_hàng_chục'
   | 'bộ_đuôi'
@@ -45,27 +44,26 @@ const CÁC_LỰA_CHỌN: { giá_trị: Lựa_Chọn; nhãn: string; nhãn_ngắn
     nhãn_ngắn: '3. Thống kê cát hung',
   },
   {
-    giá_trị: 'số_ba_con',
-    nhãn: '4. Số 3 con có 3 chữ số giống nhau (000, 111, …, 999) của từng ngày, lọc theo thứ',
-    nhãn_ngắn: '4. Số 3 con',
-  },
-  {
     giá_trị: 'hàng_chục',
-    nhãn: '5. Phân tích biến đổi theo hàng chục (0x–9x), lọc theo đài',
-    nhãn_ngắn: '5. Hàng chục',
+    nhãn: '4. Phân tích biến đổi theo hàng chục (0x–9x), lọc theo đài',
+    nhãn_ngắn: '4. Hàng chục',
   },
   {
     giá_trị: 'đếm_hàng_chục',
-    nhãn: '6. Đếm số lô theo hàng chục mỗi ngày (vd 06, 07 → 0x(2)), lọc theo đài',
-    nhãn_ngắn: '6. Đếm hàng chục',
+    nhãn: '5. Đếm số lô theo hàng chục mỗi ngày (vd 06, 07 → 0x(2)), lọc theo đài',
+    nhãn_ngắn: '5. Đếm hàng chục',
   },
   {
     giá_trị: 'bộ_đuôi',
-    nhãn: '7. Lô theo bộ số đuôi giống nhau (01, 11, …, 91), lọc theo bộ',
-    nhãn_ngắn: '7. Bộ đuôi',
+    nhãn: '6. Lô theo bộ số đuôi giống nhau (01, 11, …, 91), lọc theo bộ',
+    nhãn_ngắn: '6. Bộ đuôi',
   },
   { giá_trị: 'dữ_liệu_gốc', nhãn: 'Dữ liệu gốc', nhãn_ngắn: 'Dữ liệu gốc' },
 ]
+// Cỡ chữ: phóng to/thu nhỏ cả trang (zoom) vì nhiều chỗ đặt cỡ chữ cố định; nhớ lựa chọn trong localStorage
+const CÁC_CỠ_CHỮ = [30, 50, 70, 80, 90, 100, 110, 125, 150, 175, 200]
+const cỡ_chữ = ref(Number(localStorage.getItem('loto_cỡ_chữ')) || 100)
+watch(cỡ_chữ, (giá_trị) => localStorage.setItem('loto_cỡ_chữ', String(giá_trị)))
 // Cuộn xuống quá hàng chọn option ở đầu trang thì hiện hộp chọn nhỏ cố định ở góc trên
 const đã_cuộn_xuống = ref(false)
 const theo_dõi_cuộn = () => (đã_cuộn_xuống.value = window.scrollY > 80)
@@ -688,45 +686,7 @@ const thống_kê_cát_hung = computed(() => {
   }
 })
 const phần_trăm_thu = (thu: number, vốn: number) => (vốn ? Math.round((thu / vốn) * 100) : 0)
-// Option 4: số 3 con (3 số cuối của mọi giải từ 3 chữ số trở lên, mọi đài) có 3 chữ số giống nhau: 000, 111, …, 999.
-// Mỗi ngày có kết quả của năm và thứ đang chọn (mới nhất ở trên); ngày không có số nào thì hiện "-".
-const thứ_lọc_ba_con = ref<'' | number>('')
-// lọc giải: mọi giải, hoặc chỉ đầu (giải 7) + đuôi (3 số cuối giải đặc biệt)
-const giải_lọc_ba_con = ref<'tất_cả' | 'đầu_đuôi'>('tất_cả')
-const các_số_3_con_của_hàng = (hàng: string[]): { số: string; giải: string }[] => {
-  if (giải_lọc_ba_con.value === 'đầu_đuôi') {
-    const đài = tách_giải_của_hàng(hàng)
-    return [
-      { số: đài.giải_7, giải: 'đầu' },
-      { số: đài.đặc_biệt.slice(-3), giải: 'đuôi' },
-    ]
-  }
-  return hàng[2]
-    .split(/\s+/)
-    .filter((giải) => /^\d{3,}$/.test(giải))
-    .map((giải) => ({ số: giải.slice(-3), giải: '' }))
-}
-const bảng_ba_con = computed(() =>
-  [...hàng_theo_ngày.value.entries()]
-    .map(([ngày, các_hàng_ngày]) => ({ ngày, thời_điểm: đổi_ngày_thành_số(ngày), các_hàng_ngày }))
-    .filter(
-      ({ ngày, thời_điểm }) =>
-        (!năm_lọc.value || ngày.slice(-4) === năm_lọc.value) &&
-        (thứ_lọc_ba_con.value === '' || new Date(thời_điểm).getUTCDay() === thứ_lọc_ba_con.value),
-    )
-    .sort((a, b) => b.thời_điểm - a.thời_điểm)
-    .map(({ ngày, thời_điểm, các_hàng_ngày }) => {
-      // mỗi đài 1 cột, theo thứ tự đài trong sheet (thứ 7 có 4 đài, các ngày khác 3 đài)
-      const các_đài = các_hàng_ngày.map((hàng) => ({
-        đài: hàng[0],
-        các_số: các_số_3_con_của_hàng(hàng).filter(({ số }) => /^(\d)\1\1$/.test(số)),
-      }))
-      return { ngày, thời_điểm, các_đài, có_số: các_đài.some((đài) => đài.các_số.length) }
-    }),
-)
-// số cột đài = số đài nhiều nhất trong 1 ngày (4 vì thứ 7 có 4 đài)
-const SỐ_CỘT_ĐÀI_BA_CON = 4
-// Option 5: lô 2 con (2 số cuối của mọi giải) có hàng chục đang chọn, của đài đang chọn ('' = tất cả các đài),
+// Option 4: lô 2 con (2 số cuối của mọi giải) có hàng chục đang chọn, của đài đang chọn ('' = tất cả các đài),
 // mỗi ngày có kết quả của năm đang chọn (mới nhất ở trên). Số ra nhiều lần trong ngày ghi kèm số lần.
 const hàng_chục_chọn = ref(0)
 const đài_lọc_hàng_chục = ref('')
@@ -812,7 +772,7 @@ const khoảng_cách_trung_bình = computed(() => {
     ? Math.round(các_khoảng.reduce((t, k) => t + k, 0) / các_khoảng.length)
     : undefined
 })
-// Option 6: mỗi ngày đếm số lô 2 con (2 số cuối của mọi giải) theo hàng chục 0x–9x, ở đài đang chọn ('' = tất cả).
+// Option 5: mỗi ngày đếm số lô 2 con (2 số cuối của mọi giải) theo hàng chục 0x–9x, ở đài đang chọn ('' = tất cả).
 // Số ra nhiều lần tính nhiều lần. Ngày mới nhất ở trên.
 const đài_lọc_đếm_chục = ref('')
 const bảng_đếm_chục = computed(() =>
@@ -855,7 +815,7 @@ watch(các_đài_hàng_chục, (các_đài) => {
   if (đài_lọc_đếm_chục.value && !các_đài.includes(đài_lọc_đếm_chục.value))
     đài_lọc_đếm_chục.value = ''
 })
-// Option 7: lô 2 con (2 số cuối của mọi giải, mọi đài) chia theo bộ số đuôi: bộ 1 = 01, 11, 21, …, 91.
+// Option 6: lô 2 con (2 số cuối của mọi giải, mọi đài) chia theo bộ số đuôi: bộ 1 = 01, 11, 21, …, 91.
 // Mỗi ngày có kết quả của năm đang chọn (mới nhất ở trên); mỗi bộ 1 cột, hoặc chỉ 1 bộ khi có lọc.
 const bộ_đuôi_lọc = ref<'' | number>('')
 const các_bộ_đuôi_hiển_thị = computed(() =>
@@ -950,7 +910,7 @@ const đếm_ngược_tết = computed(() => {
 </script>
 
 <template>
-  <div :style="{ padding: '12px', fontSize: '19px' }">
+  <div :style="{ padding: '12px', fontSize: '19px', zoom: cỡ_chữ / 100 }">
     <h3>Loto - {{ đếm_ngược_tết.nhãn }}</h3>
 
     <div v-if="đang_tải">Đang tải...</div>
@@ -967,6 +927,10 @@ const đếm_ngược_tết = computed(() => {
         <select v-model="năm_lọc">
           <option value="">tất cả</option>
           <option v-for="năm in các_năm" :key="năm" :value="năm">{{ năm }}</option>
+        </select>
+        , cỡ chữ
+        <select v-model="cỡ_chữ">
+          <option v-for="cỡ in CÁC_CỠ_CHỮ" :key="cỡ" :value="cỡ">{{ cỡ }}%</option>
         </select>
       </div>
       <!-- cuộn xuống quá hàng chọn ở trên thì hiện hộp nhỏ cố định góc trên bên phải để đổi option / năm ngay -->
@@ -1422,88 +1386,6 @@ const đếm_ngược_tết = computed(() => {
                     ({{ dòng.mai_hoa.thượng.tên }}/{{ dòng.mai_hoa.hạ.tên }} hào
                     {{ dòng.mai_hoa.hào_động }})</span
                   >
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </template>
-
-      <template v-else-if="lựa_chọn === 'số_ba_con'">
-        <div :style="{ marginTop: '6px' }">
-          lọc thứ
-          <select v-model="thứ_lọc_ba_con">
-            <option value="">tất cả</option>
-            <option v-for="mục in THỨ_THEO_TUẦN" :key="mục.thứ" :value="mục.thứ">
-              {{ mục.nhãn }}
-            </option>
-          </select>
-          , giải
-          <select v-model="giải_lọc_ba_con">
-            <option value="tất_cả">tất cả các giải</option>
-            <option value="đầu_đuôi">đầu giải 7 + đuôi giải đặc biệt 3 số</option>
-          </select>
-          , có số 3 con giống nhau:
-          <b>{{ bảng_ba_con.filter((dòng) => dòng.có_số).length }} / {{ bảng_ba_con.length }}</b>
-          ngày
-        </div>
-        <div :style="{ overflowX: 'auto', marginTop: '8px' }">
-          <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '19px' }">
-            <thead>
-              <tr>
-                <th
-                  v-for="tên in ['Ngày', 'Đài 1', 'Đài 2', 'Đài 3', 'Đài 4']"
-                  :key="tên"
-                  :style="{
-                    textAlign: 'left',
-                    padding: '2px 12px',
-                    whiteSpace: 'nowrap',
-                    borderBottom: '1px solid rgba(128, 128, 128, 0.5)',
-                  }"
-                >
-                  {{ tên }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="dòng in bảng_ba_con"
-                :key="dòng.ngày"
-                :style="{ borderBottom: '1px solid rgba(128, 128, 128, 0.3)' }"
-              >
-                <td :style="{ padding: '2px 12px', whiteSpace: 'nowrap' }">
-                  {{ dòng.ngày }} ({{ tên_thứ(dòng.thời_điểm) }})
-                </td>
-                <!-- mỗi đài 1 cột: tên đài nhỏ, rồi các số 3 con giống nhau hoặc "-"; ngày ít đài thì ô trống -->
-                <td
-                  v-for="i in SỐ_CỘT_ĐÀI_BA_CON"
-                  :key="i"
-                  :style="{ padding: '2px 12px', whiteSpace: 'nowrap' }"
-                >
-                  <template v-if="dòng.các_đài[i - 1]">
-                    <span
-                      :style="{
-                        display: 'inline-block',
-                        marginRight: '8px',
-                        fontSize: '16px',
-                        opacity: 0.6,
-                      }"
-                      >{{ tên_đài(dòng.các_đài[i - 1].đài) }}</span
-                    >
-                    <template v-if="dòng.các_đài[i - 1].các_số.length">
-                      <span
-                        v-for="(mục, k) in dòng.các_đài[i - 1].các_số"
-                        :key="k"
-                        :style="{ marginRight: '10px' }"
-                      >
-                        <b>{{ mục.số }}</b>
-                        <span v-if="mục.giải" :style="{ fontSize: '16px', opacity: 0.6 }">
-                          {{ mục.giải }}</span
-                        >
-                      </span>
-                    </template>
-                    <template v-else>-</template>
-                  </template>
                 </td>
               </tr>
             </tbody>
