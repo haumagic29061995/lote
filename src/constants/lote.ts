@@ -22,3 +22,29 @@ export const LINK_CSV_XSMN_THEO_NĂM: Record<string, string> = {
   '2026': link_xsmn('809052019'),
   '2027': link_xsmn('2073046506'),
 }
+
+// Tên đầy đủ của các đài XSMN theo mã trong sheet.
+// Lưu ý: sheet có lúc ghi Bình Thuận (thứ 5) là "BT", trùng mã Bến Tre (thứ 3); lúc tải dữ liệu đã đổi "BT" thứ 5 thành "BTH".
+export const TÊN_ĐÀI_XSMN: Record<string, string> = {
+  HCM: 'TP. Hồ Chí Minh',
+  DT: 'Đồng Tháp',
+  CM: 'Cà Mau',
+  BT: 'Bến Tre',
+  VT: 'Vũng Tàu',
+  BL: 'Bạc Liêu',
+  DN: 'Đồng Nai',
+  CT: 'Cần Thơ',
+  ST: 'Sóc Trăng',
+  TN: 'Tây Ninh',
+  AG: 'An Giang',
+  BTH: 'Bình Thuận',
+  VL: 'Vĩnh Long',
+  BD: 'Bình Dương',
+  TV: 'Trà Vinh',
+  LA: 'Long An',
+  BP: 'Bình Phước',
+  HG: 'Hậu Giang',
+  TG: 'Tiền Giang',
+  KG: 'Kiên Giang',
+  DL: 'Đà Lạt',
+}
