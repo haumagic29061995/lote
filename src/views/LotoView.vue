@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
-import { LINK_CSV_XSMN_THEO_NĂM, TÊN_ĐÀI_XSMN } from '@/constants/lote'
+import {
+  BIỂN_SỐ_XE_THEO_ĐÀI,
+  LINK_CSV_XSMN_THEO_NĂM,
+  TÊN_ĐÀI_XSMN,
+  ĐÀI_CHÍNH_THEO_THỨ,
+  ngày_xuất_hành,
+} from '@/constants/lote'
 import { tách_csv } from '@/composables/loto'
 import { bát_quái_ngày, can_của_số, ngày_âm_lịch, thông_tin_ngày } from '@/composables/canchi'
 
@@ -19,6 +25,7 @@ type Lựa_Chọn =
   | 'hàng_chục'
   | 'đếm_hàng_chục'
   | 'bộ_đuôi'
+  | 'biển_số_xe'
   | 'dữ_liệu_gốc'
 const lựa_chọn = ref<Lựa_Chọn>('cần_mua')
 // nhãn đầy đủ cho ô chọn ở đầu trang, nhãn ngắn cho hộp nhỏ cố định khi cuộn xuống
@@ -57,6 +64,11 @@ const CÁC_LỰA_CHỌN: { giá_trị: Lựa_Chọn; nhãn: string; nhãn_ngắn
     giá_trị: 'bộ_đuôi',
     nhãn: '6. Lô theo bộ số đuôi giống nhau (01, 11, …, 91), lọc theo bộ',
     nhãn_ngắn: '6. Bộ đuôi',
+  },
+  {
+    giá_trị: 'biển_số_xe',
+    nhãn: '7. Biển số xe của các đài trong ngày (vd thứ 3: Bến Tre 71, Vũng Tàu 72): lô 2 con trùng mã biển số',
+    nhãn_ngắn: '7. Biển số xe',
   },
   { giá_trị: 'dữ_liệu_gốc', nhãn: 'Dữ liệu gốc', nhãn_ngắn: 'Dữ liệu gốc' },
 ]
@@ -97,6 +109,9 @@ const nhóm_ngày_của_hàng = computed(() => {
 
 // Tên đầy đủ của đài theo mã (không có trong bảng thì giữ mã)
 const tên_đài = (mã: string) => TÊN_ĐÀI_XSMN[mã] ?? mã
+// Đài chính của ngày (theo thời điểm UTC của ngày đó)
+const là_đài_chính = (mã: string, thời_điểm: number) =>
+  ĐÀI_CHÍNH_THEO_THỨ[new Date(thời_điểm).getUTCDay()] === mã
 
 const MILI_GIÂY_MỖI_NGÀY = 86400000
 const đổi_ngày_thành_số = (ngày: string) => {
@@ -302,6 +317,27 @@ const kiểu_số = (số: string, i: number, ngày: string) =>
   số_khớp(số, i) || số_khớp_tìm(số, ngày)
     ? { background: NỀN_SỐ_KHỚP, color: '#111827', padding: '0 3px', borderRadius: '3px' }
     : {}
+// Đài nào có nhiều lô 2 con trùng các số can chi (nạp âm, thiên can, địa chi) của ngày nhất thì tô nền xanh lá nhạt;
+// số ra nhiều lần tính nhiều lần, bằng nhau thì tô hết, không đài nào trúng thì không tô
+const NỀN_ĐÀI_TRÚNG_NHIỀU = 'rgba(22, 163, 74, 0.1)'
+const nền_đài = (ngày: { thời_điểm: number; các_dòng_đài: Dòng_Đài[] }, mã: string) =>
+  các_đài_trúng_nhiều_nhất(ngày).has(mã) ? NỀN_ĐÀI_TRÚNG_NHIỀU : 'transparent'
+const các_đài_trúng_nhiều_nhất = (ngày: { thời_điểm: number; các_dòng_đài: Dòng_Đài[] }) => {
+  const số_can_chi = new Set(
+    thông_tin_ngày(ngày.thời_điểm).các_cách.flatMap((cách) => [
+      ...cách.số_tương_sinh,
+      ...cách.số_tương_trợ,
+    ]),
+  )
+  const điểm = ngày.các_dòng_đài.map((dòng) => ({
+    đài: dòng.đài,
+    lô_trúng: các_ô_của_dòng(dòng)
+      .flat()
+      .filter((số) => số_can_chi.has(số.slice(-2))).length,
+  }))
+  const lớn_nhất = Math.max(0, ...điểm.map((c) => c.lô_trúng))
+  return new Set(lớn_nhất > 0 ? điểm.filter((c) => c.lô_trúng === lớn_nhất).map((c) => c.đài) : [])
+}
 // Màu xanh cho số chính và nhãn cát
 const MÀU_KẾT_QUẢ = '#16a34a'
 // Lô 2 con đã ra của từng ngày (2 số cuối của mọi giải, mọi đài); cả 4 số của ngày, số nào có trong đó thì gạch dưới
@@ -332,7 +368,7 @@ const mai_hoa_theo_nhãn = computed(() => {
   }
   return CÁC_NHÃN_CÁT_HUNG.map((nhãn) => ({ nhãn, ...theo_nhãn.get(nhãn)! }))
 })
-// ===== Xuất CSV để tổng hợp tỉ lệ trúng =====
+// ===== Dữ liệu từng ngày để tổng hợp tỉ lệ trúng (dùng cho bảng option 1) =====
 // Mỗi dòng 1 ngày đã có kết quả. "Trúng" so với lô 2 con của ngày (2 số cuối mọi giải, mọi đài), giống gạch dưới.
 // Mỗi cách (nạp âm, thiên can, địa chi): 4 số, số chính, các số trúng kèm số lần, số số trúng (0–4), số lần số chính ra
 const CỘT_CSV = [
@@ -420,44 +456,8 @@ const dòng_csv = (d: Dữ_Liệu_Ngày) => [
   d.mai_hoa.ra,
   d.mai_hoa.cát_hung,
 ]
-const tải_file = (nội_dung: string, tên_file: string, kiểu: string) => {
-  const liên_kết = document.createElement('a')
-  liên_kết.href = URL.createObjectURL(new Blob([nội_dung], { type: kiểu }))
-  liên_kết.download = tên_file
-  liên_kết.click()
-  setTimeout(() => URL.revokeObjectURL(liên_kết.href), 1000)
-}
-// phạm_vi: 'đang_hiển_thị' = các ngày đang xem (đã qua các bộ lọc); 'tất_cả' = mọi ngày có dữ liệu đã tải
-// định_dạng: 'csv' mở bằng Excel; 'json' tải file .json và log ra console (F12)
-const xuất_dữ_liệu = (phạm_vi: 'đang_hiển_thị' | 'tất_cả', định_dạng: 'csv' | 'json') => {
-  const các_ngày =
-    phạm_vi === 'tất_cả'
-      ? [...lô_2_con_theo_ngày.value.keys()]
-      : số_cần_mua_đã_lọc.value.map((ngày) => ngày.ngày)
-  const dữ_liệu = [...new Set(các_ngày)]
-    .sort((a, b) => đổi_ngày_thành_số(a) - đổi_ngày_thành_số(b))
-    .map(dữ_liệu_ngày)
-    .filter((d) => d !== undefined)
-  const hôm_nay = đổi_thời_điểm_thành_ngày(lấy_hôm_nay()).split('/').reverse().join('-')
-  const tên_file = `loto_${phạm_vi}_${hôm_nay}`
-  if (định_dạng === 'json') {
-    console.log(`loto ${phạm_vi}: ${dữ_liệu.length} ngày`, dữ_liệu)
-    tải_file(JSON.stringify(dữ_liệu, null, 2), `${tên_file}.json`, 'application/json')
-    return
-  }
-  // mọi ô để trong ngoặc kép; số dạng ="05" để Excel giữ số 0 ở đầu
-  const ô = (giá_trị: string | number) =>
-    typeof giá_trị === 'string' && /^\d+$/.test(giá_trị)
-      ? `"=""${giá_trị}"""`
-      : `"${String(giá_trị).replace(/"/g, '""')}"`
-  const nội_dung = [CỘT_CSV, ...dữ_liệu.map(dòng_csv)]
-    .map((dòng) => dòng.map(ô).join(','))
-    .join('\r\n')
-  // BOM để Excel đọc đúng tiếng Việt (UTF-8)
-  tải_file('﻿' + nội_dung, `${tên_file}.csv`, 'text/csv;charset=utf-8')
-}
 // ===== Option 1: bảng tổng hợp giống file CSV, lọc theo 4 cột =====
-// Các ngày đã có kết quả của năm đang chọn (ô "năm"; "tất cả" = mọi năm đã tải), xếp theo ngày tăng dần như file CSV
+// Các ngày đã có kết quả của năm đang chọn (ô "năm"; "tất cả" = mọi năm đã tải), xếp theo ngày giảm dần (mới nhất ở trên)
 const BỘ_LỌC_BẢNG = [
   { khóa: 'nạp_âm', nhãn: 'Nạp âm' },
   { khóa: 'thiên_can', nhãn: 'Thiên can' },
@@ -477,7 +477,7 @@ const lọc_bảng = ref<Record<Khóa_Lọc, string>>({
 const dữ_liệu_bảng = computed(() =>
   [...lô_2_con_theo_ngày.value.keys()]
     .filter((ngày) => !năm_lọc.value || ngày.slice(-4) === năm_lọc.value)
-    .sort((a, b) => đổi_ngày_thành_số(a) - đổi_ngày_thành_số(b))
+    .sort((a, b) => đổi_ngày_thành_số(b) - đổi_ngày_thành_số(a))
     .map(dữ_liệu_ngày)
     .filter((d) => d !== undefined),
 )
@@ -562,12 +562,23 @@ const bảng_dự_đoán = computed(() => {
       const thời_điểm = đổi_ngày_thành_số(ngày)
       const dự_đoán = dự_đoán_từ_ngày(đổi_thời_điểm_thành_ngày(thời_điểm - MILI_GIÂY_MỖI_NGÀY))
       // kết quả của ngày: giải 8 và 2 số cuối giải đặc biệt của từng đài
+      // giải 8 và 2 số cuối giải đặc biệt của mọi đài ngày hôm sau (cột "Kết quả giải 8 / 2 số cuối giải đặc biệt"):
+      // hiệu 1 chữ số d (0–9) gạch dưới nếu hôm sau có số từ d0 đến d9; hiệu lớn hơn 9 hoặc "-" thì không tính
+      const số_hôm_sau = (
+        hàng_theo_ngày.value.get(đổi_thời_điểm_thành_ngày(thời_điểm + MILI_GIÂY_MỖI_NGÀY)) ?? []
+      ).flatMap((hàng) => {
+        const đài = tách_giải_của_hàng(hàng)
+        return [đài.giải_8, đài.đặc_biệt.slice(-2)].filter(Boolean)
+      })
       const các_đài = (hàng_theo_ngày.value.get(ngày) ?? []).map((hàng) => {
         const đài = tách_giải_của_hàng(hàng)
+        const hiệu = hiệu_giải_8_đặc_biệt(đài.giải_8, đài.đặc_biệt.slice(-2))
         return {
           đài: đài.đài,
           số: [đài.giải_8, đài.đặc_biệt.slice(-2)].filter(Boolean),
-          hiệu: hiệu_giải_8_đặc_biệt(đài.giải_8, đài.đặc_biệt.slice(-2)),
+          hiệu,
+          hiệu_ra_hôm_sau:
+            !!hiệu && /^\d$/.test(hiệu.giá_trị) && số_hôm_sau.some((số) => số[0] === hiệu.giá_trị),
         }
       })
       const số_trúng = các_đài
@@ -815,6 +826,34 @@ watch(các_đài_hàng_chục, (các_đài) => {
   if (đài_lọc_đếm_chục.value && !các_đài.includes(đài_lọc_đếm_chục.value))
     đài_lọc_đếm_chục.value = ''
 })
+// Option 7: biển số xe. Mỗi ngày lấy mã biển số của các đài quay ngày đó (vd thứ 3: Bến Tre 71, Vũng Tàu 72, Bạc Liêu 94;
+// TP. Hồ Chí Minh nhiều mã biển số nên bỏ qua), rồi tìm lô 2 con (2 số cuối của mọi giải) trùng mã biển số
+// ở tất cả các đài trong ngày. Chỉ xét 2 số, không xét số 3 hay 4 chữ số.
+const bảng_biển_số = computed(() =>
+  [...hàng_theo_ngày.value.entries()]
+    .filter(([ngày]) => !năm_lọc.value || ngày.slice(-4) === năm_lọc.value)
+    .map(([ngày, các_hàng_ngày]) => {
+      const theo_đài = [...new Set(các_hàng_ngày.map((hàng) => hàng[0]))]
+        .filter((đài) => BIỂN_SỐ_XE_THEO_ĐÀI[đài])
+        .map((đài) => {
+          const mã = BIỂN_SỐ_XE_THEO_ĐÀI[đài]
+          // đài nào có ra mã này, kèm số lần ra
+          const nơi_ra = các_hàng_ngày
+            .map((hàng) => ({
+              đài: hàng[0],
+              lần: hàng[2].split(/\s+/).filter((giải) => /^\d{2,}$/.test(giải) && giải.endsWith(mã))
+                .length,
+            }))
+            .filter((mục) => mục.lần > 0)
+          return { đài, mã, nơi_ra }
+        })
+      return { ngày, thời_điểm: đổi_ngày_thành_số(ngày), theo_đài }
+    })
+    .sort((a, b) => b.thời_điểm - a.thời_điểm),
+)
+const số_ngày_có_biển_số = computed(
+  () => bảng_biển_số.value.filter((dòng) => dòng.theo_đài.some((mục) => mục.nơi_ra.length)).length,
+)
 // Option 6: lô 2 con (2 số cuối của mọi giải, mọi đài) chia theo bộ số đuôi: bộ 1 = 01, 11, 21, …, 91.
 // Mỗi ngày có kết quả của năm đang chọn (mới nhất ở trên); mỗi bộ 1 cột, hoặc chỉ 1 bộ khi có lọc.
 const bộ_đuôi_lọc = ref<'' | number>('')
@@ -1005,24 +1044,6 @@ const đếm_ngược_tết = computed(() => {
           </template>
         </div>
         <div :style="{ marginTop: '6px' }">
-          xuất dữ liệu (ngày, số từng cách và số trúng, mai hoa, cát hung):
-          <span
-            v-for="định_dạng in ['csv', 'json'] as const"
-            :key="định_dạng"
-            :style="{ whiteSpace: 'nowrap' }"
-          >
-            <button
-              :style="{ marginLeft: '6px' }"
-              @click="xuất_dữ_liệu('đang_hiển_thị', định_dạng)"
-            >
-              {{ định_dạng.toUpperCase() }} các ngày đang hiển thị
-            </button>
-            <button :style="{ marginLeft: '6px' }" @click="xuất_dữ_liệu('tất_cả', định_dạng)">
-              {{ định_dạng.toUpperCase() }} tất cả ({{ lô_2_con_theo_ngày.size }} ngày)
-            </button>
-          </span>
-        </div>
-        <div :style="{ marginTop: '6px' }">
           lọc mai hoa
           <label
             v-for="nhãn in CÁC_NHÃN_CÁT_HUNG"
@@ -1079,7 +1100,6 @@ const đếm_ngược_tết = computed(() => {
                       padding: '4px 12px',
                       whiteSpace: 'nowrap',
                       verticalAlign: 'top',
-                      color: ngày.nhãn === 'Hôm nay' ? '#16a34a' : 'inherit',
                     }"
                   >
                     {{ ngày.ngày }} ({{ tên_thứ(ngày.thời_điểm) }})
@@ -1118,6 +1138,14 @@ const đếm_ngược_tết = computed(() => {
                         String(âm.tháng).padStart(2, '0')
                       }}/{{ âm.năm }}{{ âm.nhuận ? ' (tháng nhuận)' : '' }} - năm
                       {{ âm.can_chi_năm }}
+                      <br />
+                      xuất hành:
+                      <b
+                        v-for="xh in [ngày_xuất_hành(âm.ngày, âm.tháng)]"
+                        :key="xh.tên"
+                        :style="{ color: xh.tốt ? MÀU_KẾT_QUẢ : '#dc2626' }"
+                        >{{ xh.tên }} ({{ xh.tốt ? 'tốt' : 'xấu' }})</b
+                      >
                     </div>
                     <div v-if="ngày.nhãn">
                       <b>{{ ngày.nhãn }}</b>
@@ -1181,14 +1209,27 @@ const đếm_ngược_tết = computed(() => {
                   </td>
                   <template v-else>
                     <td
-                      :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }"
+                      :style="{
+                        padding: '4px 12px',
+                        whiteSpace: 'nowrap',
+                        verticalAlign: 'top',
+                        background: nền_đài(ngày, đài.đài),
+                      }"
                     >
-                      {{ tên_đài(đài.đài) }}
+                      <b v-if="là_đài_chính(đài.đài, ngày.thời_điểm)" :style="{ color: '#d97706' }"
+                        >★ {{ tên_đài(đài.đài) }} (chính)</b
+                      >
+                      <template v-else>{{ tên_đài(đài.đài) }}</template>
                     </td>
                     <td
                       v-for="(ô, i) in các_ô_của_dòng(đài)"
                       :key="i"
-                      :style="{ padding: '4px 12px', fontWeight: 'bold', verticalAlign: 'top' }"
+                      :style="{
+                        padding: '4px 12px',
+                        fontWeight: 'bold',
+                        verticalAlign: 'top',
+                        background: nền_đài(ngày, đài.đài),
+                      }"
                     >
                       <!-- mỗi số 1 dòng để bảng không quá rộng -->
                       <div v-for="(số, j) in ô" :key="j">
@@ -1361,7 +1402,9 @@ const đếm_ngược_tết = computed(() => {
                 <td :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }">
                   <div v-for="đài in dòng.các_đài" :key="đài.đài">
                     <template v-if="đài.hiệu">
-                      <b>{{ đài.hiệu.giá_trị }}</b>
+                      <b :style="{ textDecoration: đài.hiệu_ra_hôm_sau ? 'underline' : 'none' }">{{
+                        đài.hiệu.giá_trị
+                      }}</b>
                       <span
                         v-if="đài.hiệu.chi_tiết.includes('+')"
                         :style="{ fontSize: '16px', opacity: 0.6 }"
@@ -1673,6 +1716,64 @@ const đếm_ngược_tết = computed(() => {
                     </span>
                   </template>
                   <span v-else :style="{ opacity: 0.4 }">-</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
+      <template v-else-if="lựa_chọn === 'biển_số_xe'">
+        <div :style="{ marginTop: '6px' }">
+          Có ra ở <b>{{ số_ngày_có_biển_số }}</b> / {{ bảng_biển_số.length }} ngày. Mỗi ngày lấy mã
+          biển số của các đài quay hôm đó (TP. Hồ Chí Minh bỏ qua), tìm lô 2 con trùng mã ở mọi đài.
+        </div>
+        <div :style="{ overflowX: 'auto', marginTop: '8px' }">
+          <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '19px' }">
+            <thead>
+              <tr>
+                <th
+                  v-for="tên in ['Ngày', 'Biển số của đài → đài có ra lô trùng mã']"
+                  :key="tên"
+                  :style="{
+                    textAlign: 'left',
+                    padding: '2px 12px',
+                    whiteSpace: 'nowrap',
+                    borderBottom: '1px solid rgba(128, 128, 128, 0.5)',
+                  }"
+                >
+                  {{ tên }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="dòng in bảng_biển_số"
+                :key="dòng.ngày"
+                :style="{ borderBottom: '1px solid rgba(128, 128, 128, 0.3)' }"
+              >
+                <td :style="{ padding: '2px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }">
+                  {{ dòng.ngày }} ({{ tên_thứ(dòng.thời_điểm) }})
+                </td>
+                <td :style="{ padding: '2px 12px', whiteSpace: 'nowrap' }">
+                  <div v-for="mục in dòng.theo_đài" :key="mục.đài">
+                    {{ tên_đài(mục.đài) }} <b>{{ mục.mã }}</b
+                    >:
+                    <template v-if="mục.nơi_ra.length">
+                      <span
+                        v-for="nơi in mục.nơi_ra"
+                        :key="nơi.đài"
+                        :style="{ marginRight: '14px' }"
+                      >
+                        <span :style="kiểu_tô_vàng">{{ mục.mã }}</span>
+                        {{ tên_đài(nơi.đài) }}<span v-if="nơi.lần > 1">×{{ nơi.lần }}</span>
+                      </span>
+                    </template>
+                    <span v-else :style="{ opacity: 0.4 }">-</span>
+                  </div>
+                  <span v-if="!dòng.theo_đài.length" :style="{ opacity: 0.4 }">
+                    không có đài nào có biển số
+                  </span>
                 </td>
               </tr>
             </tbody>
