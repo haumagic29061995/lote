@@ -100,27 +100,3 @@ export const ngày_xuất_hành = (ngày_âm: number, tháng_âm: number) => {
   const vòng = NGÀY_XUẤT_HÀNH_THEO_NHÓM_THÁNG[(tháng_âm - 1) % 3]
   return vòng[ngày_âm === 30 && vòng.length === 8 ? 7 : (ngày_âm - 1) % vòng.length]
 }
-
-// Mã biển số xe của tỉnh/thành theo mã đài XSMN (TP. Hồ Chí Minh nhiều mã nên bỏ qua).
-export const BIỂN_SỐ_XE_THEO_ĐÀI: Record<string, string> = {
-  DT: '66',
-  CM: '69',
-  BT: '71',
-  VT: '72',
-  BL: '94',
-  DN: '60',
-  CT: '65',
-  ST: '83',
-  TN: '70',
-  AG: '67',
-  BTH: '86',
-  VL: '64',
-  BD: '61',
-  TV: '84',
-  LA: '62',
-  BP: '93',
-  HG: '95',
-  TG: '63',
-  KG: '68',
-  DL: '49',
-}
