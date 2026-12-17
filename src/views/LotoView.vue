@@ -595,7 +595,8 @@ const khớp_lọc_dự_đoán = (dòng: (typeof bảng_dự_đoán.value)[numbe
 const lựa_chọn_quẻ_dự_đoán = computed(() => {
   const đếm = new Map<string, number>()
   for (const dòng of bảng_dự_đoán.value)
-    if (khớp_lọc_dự_đoán(dòng, true)) đếm.set(dòng.quẻ_mai_hoa, (đếm.get(dòng.quẻ_mai_hoa) ?? 0) + 1)
+    if (khớp_lọc_dự_đoán(dòng, true))
+      đếm.set(dòng.quẻ_mai_hoa, (đếm.get(dòng.quẻ_mai_hoa) ?? 0) + 1)
   return [...đếm].sort(([a], [b]) => a.localeCompare(b, 'vi'))
 })
 // quẻ đang chọn không còn ngày nào (đổi năm hoặc đổi cặp) thì về tất cả
@@ -644,6 +645,15 @@ const tổng_hợp_dự_đoán = computed(() => {
     ngẫu_nhiên += 1 - Math.pow(1 - dòng.dự_đoán.số_chục.length / 10, n)
   }
   return { số_ngày, ngày_trúng, ngẫu_nhiên }
+})
+// Khi đang lọc (cát hung hoặc quẻ): đếm các số trong cột "Kết quả giải 8 / 2 số cuối giải đặc biệt" của các ngày khớp lọc
+// (không tính ngày trước nền xám) theo số chục 0x … 9x
+const tổng_hợp_số_chục = computed(() => {
+  const đếm = Array<number>(10).fill(0)
+  for (const dòng of bảng_dự_đoán_đã_lọc.value)
+    for (const đài of dòng.các_đài) for (const số of đài.số) đếm[Number(số[0])]++
+  const tổng = đếm.reduce((t, n) => t + n, 0)
+  return { đếm, tổng, nhiều_nhất: Math.max(...đếm) }
 })
 // Option 3: mỗi ngày cộng theo chiều dọc từng cột của file CSV (18 cột): cột nào cộng số ở cột đó của tất cả các đài
 // trong ngày (vd cột đầu: 303258 + 961488 + 057610). Thứ tự cột như trong sheet.
@@ -767,9 +777,9 @@ const bảng_tổng_giải = computed(() =>
 const SỐ_00_99 = Array.from({ length: 100 }, (_, i) => hai_chữ_số(i))
 const THỨ_TỪ_CHỦ_NHẬT = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7']
 const số_lô_chọn = ref('00')
-// Danh sách số cho ô chọn, xếp theo số lâu chưa ra nhất lên đầu: số ngày từ lần ra gần nhất (mọi năm, mọi đài)
-// tới ngày có dữ liệu mới nhất; số chưa từng ra trong dữ liệu xếp trên cùng
-const số_xếp_theo_lâu_chưa_ra = computed(() => {
+// Danh sách số cho ô chọn, xếp từ 00 đến 99, kèm số ngày từ lần ra gần nhất (mọi năm, mọi đài)
+// tới ngày có dữ liệu mới nhất (Infinity = chưa từng ra trong dữ liệu)
+const danh_sách_số_lô = computed(() => {
   const lần_ra_gần_nhất = new Map<string, number>()
   for (const [ngày, { lô }] of lô_2_con_theo_ngày.value) {
     const thời_điểm = đổi_ngày_thành_số(ngày)
@@ -785,7 +795,7 @@ const số_xếp_theo_lâu_chưa_ra = computed(() => {
           ? Infinity
           : Math.round((ngày_dữ_liệu_mới_nhất.value - lần_cuối) / MILI_GIÂY_MỖI_NGÀY),
     }
-  }).sort((a, b) => b.số_ngày - a.số_ngày || a.số.localeCompare(b.số))
+  })
 })
 const bảng_số_lô = computed(() => {
   const các_ngày = [...hàng_theo_ngày.value.keys()]
@@ -809,7 +819,16 @@ const bảng_số_lô = computed(() => {
         tổng_theo_thứ[vị_trí].lô += lần
         tổng_theo_thứ[vị_trí].ngày++
       }
-      return { ngày, lần }
+      // số lô của số đang chọn ở từng đài quay ngày đó (theo thứ tự đài trong dữ liệu)
+      const theo_đài = trong_phạm_vi
+        ? (hàng_theo_ngày.value.get(ngày) ?? []).map((hàng) => ({
+            đài: hàng[0],
+            lần: hàng[2]
+              .split(/\s+/)
+              .filter((giải) => /^\d{2,}$/.test(giải) && giải.endsWith(số_lô_chọn.value)).length,
+          }))
+        : []
+      return { ngày, lần, theo_đài }
     })
     các_tuần.push({ tuần, các_ô })
   }
@@ -1328,6 +1347,28 @@ const đếm_ngược_tết = computed(() => {
             }}%)
           </span>
         </div>
+        <!-- đang lọc: tổng hợp số chục 0x … 9x của cột kết quả các ngày khớp lọc -->
+        <div
+          v-if="(cặp_lọc_dự_đoán || quẻ_lọc_dự_đoán) && tổng_hợp_số_chục.tổng"
+          :style="{ marginTop: '4px' }"
+        >
+          số chục của kết quả ({{ tổng_hợp_số_chục.tổng }} số):
+          <span
+            v-for="(n, chục) in tổng_hợp_số_chục.đếm"
+            :key="chục"
+            :style="{
+              marginLeft: '10px',
+              whiteSpace: 'nowrap',
+              fontWeight: n === tổng_hợp_số_chục.nhiều_nhất ? 'bold' : 'normal',
+              color: n === tổng_hợp_số_chục.nhiều_nhất ? MÀU_KẾT_QUẢ : 'inherit',
+            }"
+          >
+            {{ chục }}x: {{ n }}
+            <span :style="{ fontSize: '15px', opacity: 0.6 }"
+              >({{ ((n / tổng_hợp_số_chục.tổng) * 100).toFixed(0) }}%)</span
+            >
+          </span>
+        </div>
         <div :style="{ overflowX: 'auto', marginTop: '8px' }">
           <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '19px' }">
             <thead>
@@ -1335,6 +1376,7 @@ const đếm_ngược_tết = computed(() => {
                 <th
                   v-for="tên in [
                     'Ngày',
+                    'Số chục dự đoán',
                     'Kết quả giải 8 / 2 số cuối giải đặc biệt',
                     'Giải 8 − đặc biệt',
                     'Cát hung (mai hoa)',
@@ -1362,6 +1404,26 @@ const đếm_ngược_tết = computed(() => {
               >
                 <td :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }">
                   {{ dòng.ngày }} ({{ tên_thứ(dòng.thời_điểm) }})
+                </td>
+                <!-- số chục dự đoán của ngày (từ lô hôm qua); số chục có số trùng ở kết quả thì xanh lá, in đậm -->
+                <td :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }">
+                  <template v-if="dòng.dự_đoán?.số_chục.length">
+                    <span
+                      v-for="chục in dòng.dự_đoán.số_chục"
+                      :key="chục"
+                      :style="{
+                        marginRight: '8px',
+                        ...(dòng.số_trúng.some((số) => số[0] === chục)
+                          ? { fontWeight: 'bold', color: MÀU_KẾT_QUẢ }
+                          : {}),
+                      }"
+                      >{{ chục }}x</span
+                    >
+                    <span :style="{ fontSize: '15px', opacity: 0.6 }"
+                      >({{ dòng.dự_đoán.lớn_nhất }} số không ra)</span
+                    >
+                  </template>
+                  <template v-else>—</template>
                 </td>
                 <td :style="{ padding: '4px 12px', whiteSpace: 'nowrap', verticalAlign: 'top' }">
                   <template v-if="dòng.các_đài.length">
@@ -1418,7 +1480,7 @@ const đếm_ngược_tết = computed(() => {
         <div :style="{ marginTop: '6px' }">
           Số
           <select v-model="số_lô_chọn">
-            <option v-for="mục in số_xếp_theo_lâu_chưa_ra" :key="mục.số" :value="mục.số">
+            <option v-for="mục in danh_sách_số_lô" :key="mục.số" :value="mục.số">
               {{ mục.số }} –
               {{
                 mục.số_ngày === Infinity
@@ -1429,8 +1491,8 @@ const đếm_ngược_tết = computed(() => {
               }}
             </option>
           </select>
-          (xếp số lâu chưa ra nhất lên đầu)
-          : số lô (2 số cuối của mọi giải, mọi đài) mỗi ngày. Mỗi dòng là 1 tuần, mới nhất ở trên.
+          (xếp từ 00 đến 99) : số lô (2 số cuối của mọi giải, mọi đài) mỗi ngày. Mỗi dòng là 1 tuần,
+          mới nhất ở trên.
         </div>
         <div :style="{ overflowX: 'auto', marginTop: '8px' }">
           <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '19px' }">
@@ -1478,10 +1540,21 @@ const đếm_ngược_tết = computed(() => {
                   :style="{ padding: '2px 12px', textAlign: 'right', whiteSpace: 'nowrap' }"
                 >
                   <template v-if="ô.lần !== undefined">
-                    <b v-if="ô.lần > 0" :style="{ color: MÀU_KẾT_QUẢ }">{{ ô.lần }}</b>
+                    <!-- tổng lô (cam) : lô từng đài | ... ngày -->
+                    <b v-if="ô.lần > 0" :style="{ color: '#f97316' }">{{ ô.lần }}</b>
                     <span v-else :style="{ opacity: 0.35 }">0</span>
+                    <span
+                      :title="ô.theo_đài.map((đài) => `${tên_đài(đài.đài)}: ${đài.lần}`).join(', ')"
+                      :style="{ fontSize: '16px' }"
+                      >:
+                      <template v-for="(đài, k) in ô.theo_đài" :key="đài.đài"
+                        ><template v-if="k"> | </template
+                        ><b v-if="đài.lần > 0" :style="{ color: MÀU_KẾT_QUẢ }">{{ đài.lần }}</b
+                        ><span v-else :style="{ opacity: 0.5 }">{{ đài.lần }}</span></template
+                      ></span
+                    >
                     <span :style="{ fontSize: '14px', opacity: 0.55 }">
-                      {{ ô.ngày.slice(0, 5) }}</span
+                      - {{ ô.ngày.slice(0, 5) }}</span
                     >
                   </template>
                 </td>
@@ -1542,6 +1615,7 @@ const đếm_ngược_tết = computed(() => {
                     'Ngày',
                     'Đài',
                     ...TÊN_CÁC_CỘT_SỐ,
+                    'Cộng các tổng',
                     'Lô ra nhiều',
                     'ĐB 3 số cuối → ra sau',
                     ...(thứ_lọc_tổng !== '' || ngày_lọc_tổng !== ''
@@ -1592,6 +1666,7 @@ const đếm_ngược_tết = computed(() => {
                   </td>
                   <td />
                   <td />
+                  <td />
                   <td v-if="thứ_lọc_tổng !== '' || ngày_lọc_tổng !== ''" />
                 </tr>
                 <tr
@@ -1604,6 +1679,10 @@ const đếm_ngược_tết = computed(() => {
                     :style="{ padding: '2px 12px', textAlign: 'right', whiteSpace: 'nowrap' }"
                   >
                     {{ tổng.toLocaleString('vi-VN') }}
+                  </td>
+                  <!-- cộng tất cả các tổng cột lại -->
+                  <td :style="{ padding: '2px 12px', textAlign: 'right', whiteSpace: 'nowrap' }">
+                    {{ dòng.tổng.reduce((t, số) => t + số, 0).toLocaleString('vi-VN') }}
                   </td>
                   <td :style="{ padding: '2px 12px', whiteSpace: 'nowrap' }">
                     <template v-if="dòng.lô_nhiều.length">
@@ -1641,7 +1720,9 @@ const đếm_ngược_tết = computed(() => {
                       ({{ dòng.ra_cùng_ngày.map(tên_đài).join(', ') }})
                     </template>
                     <template v-else-if="dòng.ra_sau">
-                      <span :style="{ color: MÀU_KẾT_QUẢ }"> ra sau {{ dòng.ra_sau.cách }} ngày</span>
+                      <span :style="{ color: MÀU_KẾT_QUẢ }">
+                        ra sau {{ dòng.ra_sau.cách }} ngày</span
+                      >
                       ({{ dòng.ra_sau.ngày }}, {{ dòng.ra_sau.các_đài.map(tên_đài).join(', ') }})
                     </template>
                     <span v-else :style="{ opacity: 0.5 }"> chưa ra</span>
