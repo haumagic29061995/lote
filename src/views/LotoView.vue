@@ -33,7 +33,7 @@ const CÁC_LỰA_CHỌN: { giá_trị: Lựa_Chọn; nhãn: string; nhãn_ngắn
   },
   {
     giá_trị: 'bảng_tổng_hợp',
-    nhãn: '1. Bảng tổng hợp (giống file CSV), lọc theo nạp âm, thiên can, địa chi, mai hoa',
+    nhãn: '1. Bảng tổng hợp (giống file CSV), lọc theo nạp âm, thiên can, địa chi, mai hoa, cát hung, bát quái can / chi',
     nhãn_ngắn: '1. Bảng tổng hợp',
   },
   {
@@ -355,6 +355,8 @@ const CỘT_CSV = [
   'Số mai hoa',
   'Mai hoa ra (lần)',
   'Cát hung',
+  'Bát quái theo can',
+  'Bát quái theo chi',
 ]
 // Dữ liệu 1 ngày (dùng chung cho CSV và JSON); ngày chưa có kết quả thì trả undefined
 const dữ_liệu_ngày = (ngày: string) => {
@@ -363,7 +365,8 @@ const dữ_liệu_ngày = (ngày: string) => {
   const thời_điểm = đổi_ngày_thành_số(ngày)
   const thông_tin = thông_tin_ngày(thời_điểm)
   const âm = ngày_âm_lịch(thời_điểm)
-  const mai_hoa = bát_quái_ngày(thời_điểm).mai_hoa
+  const bát_quái = bát_quái_ngày(thời_điểm)
+  const mai_hoa = bát_quái.mai_hoa
   const lần = (số: string) => mục.lô.get(số) ?? 0
   // các_cách theo thứ tự [nạp âm, địa chi, thiên can]
   const [nạp_âm, địa_chi, thiên_can] = thông_tin.các_cách
@@ -383,6 +386,8 @@ const dữ_liệu_ngày = (ngày: string) => {
       số: bốn_số,
       // các số trúng (theo thứ tự trên) kèm số lần ra trong ngày; dùng mảng để giữ đúng thứ tự
       trúng: trúng.map((số) => ({ số, lần: lần(số) })),
+      // theo đúng vị trí của 4 số: số trúng ghi "số x lần", số không trúng ghi "-" (vd - 49x1 - 61x2)
+      trúng_theo_vị_trí: bốn_số.map((số) => (lần(số) > 0 ? `${số}x${lần(số)}` : '-')),
       số_số_trúng: trúng.length,
       số_chính_ra: lần(cách.số_may_mắn),
     }
@@ -402,6 +407,9 @@ const dữ_liệu_ngày = (ngày: string) => {
       ra: lần(mai_hoa.số),
       cát_hung: mai_hoa.cát_hung,
     },
+    // bát quái theo can / theo chi, dạng "Cấn (Thổ) → 8"
+    bát_quái_can: `${bát_quái.theo_can.quẻ.tên} (${bát_quái.theo_can.quẻ.hành}) → ${bát_quái.theo_can.số}`,
+    bát_quái_chi: `${bát_quái.theo_chi.quẻ.tên} (${bát_quái.theo_chi.quẻ.hành}) → ${bát_quái.theo_chi.số}`,
   }
 }
 type Dữ_Liệu_Ngày = NonNullable<ReturnType<typeof dữ_liệu_ngày>>
@@ -414,7 +422,7 @@ const dòng_csv = (d: Dữ_Liệu_Ngày) => [
   ...[d.nạp_âm, d.thiên_can, d.địa_chi].flatMap((cách) => [
     `${cách.tên} (${cách.hành})`,
     cách.số.join(' '),
-    cách.trúng.map(({ số, lần }) => `${số}x${lần}`).join(' '),
+    cách.trúng_theo_vị_trí.join(' '),
     cách.số_số_trúng,
     cách.số_chính_ra,
   ]),
@@ -422,24 +430,38 @@ const dòng_csv = (d: Dữ_Liệu_Ngày) => [
   d.mai_hoa.số,
   d.mai_hoa.ra,
   d.mai_hoa.cát_hung,
+  d.bát_quái_can,
+  d.bát_quái_chi,
 ]
-// ===== Option 1: bảng tổng hợp giống file CSV, lọc theo 4 cột =====
+// ===== Option 1: bảng tổng hợp giống file CSV, lọc theo 7 cột =====
 // Các ngày đã có kết quả của năm đang chọn (ô "năm"; "tất cả" = mọi năm đã tải), xếp theo ngày giảm dần (mới nhất ở trên)
 const BỘ_LỌC_BẢNG = [
   { khóa: 'nạp_âm', nhãn: 'Nạp âm' },
   { khóa: 'thiên_can', nhãn: 'Thiên can' },
   { khóa: 'địa_chi', nhãn: 'Địa chi' },
   { khóa: 'mai_hoa', nhãn: 'Mai hoa (quẻ)' },
+  { khóa: 'cát_hung', nhãn: 'Cát hung' },
+  { khóa: 'bát_quái_can', nhãn: 'Bát quái theo can' },
+  { khóa: 'bát_quái_chi', nhãn: 'Bát quái theo chi' },
 ] as const
 type Khóa_Lọc = (typeof BỘ_LỌC_BẢNG)[number]['khóa']
 // giá trị lọc trùng đúng nội dung ô tương ứng trong bảng / file CSV
 const giá_trị_lọc = (d: Dữ_Liệu_Ngày, khóa: Khóa_Lọc) =>
-  khóa === 'mai_hoa' ? d.mai_hoa.quẻ : `${d[khóa].tên} (${d[khóa].hành})`
+  khóa === 'mai_hoa'
+    ? d.mai_hoa.quẻ
+    : khóa === 'cát_hung'
+      ? d.mai_hoa.cát_hung
+      : khóa === 'bát_quái_can' || khóa === 'bát_quái_chi'
+        ? d[khóa]
+        : `${d[khóa].tên} (${d[khóa].hành})`
 const lọc_bảng = ref<Record<Khóa_Lọc, string>>({
   nạp_âm: '',
   thiên_can: '',
   địa_chi: '',
   mai_hoa: '',
+  cát_hung: '',
+  bát_quái_can: '',
+  bát_quái_chi: '',
 }) // '' = tất cả
 const dữ_liệu_bảng = computed(() =>
   [...lô_2_con_theo_ngày.value.keys()]
@@ -469,12 +491,34 @@ const chú_thích_quẻ = (quẻ: string) => {
   const mục = thống_kê_quẻ.value.get(quẻ)
   return mục ? `${mục.lô} lô / ${mục.lần} lần dự đoán` : ''
 }
+// Tô nền tiêu đề 4 cột chính của bảng option 1, mỗi cột 1 màu (khớp với bộ lọc phía trên)
+const MÀU_TIÊU_ĐỀ_CỘT: [string, string][] = [
+  ['Số nạp âm', 'rgba(245, 158, 11, 0.3)'],
+  ['Số thiên can', 'rgba(59, 130, 246, 0.3)'],
+  ['Số địa chi', 'rgba(22, 163, 74, 0.3)'],
+  ['Mai hoa (quẻ)', 'rgba(168, 85, 247, 0.3)'],
+  ['Cát hung', 'rgba(239, 68, 68, 0.3)'],
+  ['Bát quái theo can', 'rgba(20, 184, 166, 0.3)'],
+  ['Bát quái theo chi', 'rgba(236, 72, 153, 0.3)'],
+]
+const màu_tiêu_đề_cột = (tên: string) =>
+  MÀU_TIÊU_ĐỀ_CỘT.find(([đầu]) => tên.startsWith(đầu))?.[1] ?? 'transparent'
 const CHỈ_SỐ_CỘT_QUẺ = CỘT_CSV.indexOf('Mai hoa (quẻ)')
+// Bát quái theo can / chi có thêm 2 lựa chọn "Chẵn" và "Lẻ": lọc theo số cuối của "Quẻ (hành) → số" (vd Cấn (Thổ) → 8 là chẵn)
+const LỌC_CHẴN = 'Chẵn'
+const LỌC_LẺ = 'Lẻ'
+const là_bát_quái = (khóa: Khóa_Lọc) => khóa === 'bát_quái_can' || khóa === 'bát_quái_chi'
+const số_bát_quái = (d: Dữ_Liệu_Ngày, khóa: 'bát_quái_can' | 'bát_quái_chi') =>
+  Number(d[khóa].split('→')[1])
+const khớp_giá_trị_lọc = (d: Dữ_Liệu_Ngày, khóa: Khóa_Lọc, giá_trị: string) =>
+  là_bát_quái(khóa) && (giá_trị === LỌC_CHẴN || giá_trị === LỌC_LẺ)
+    ? (số_bát_quái(d, khóa as 'bát_quái_can' | 'bát_quái_chi') % 2 === 0) === (giá_trị === LỌC_CHẴN)
+    : giá_trị_lọc(d, khóa) === giá_trị
 // khớp mọi bộ lọc đang chọn, trừ bộ lọc bỏ_qua (dùng để tính lựa chọn còn hợp lệ của chính bộ lọc đó)
 const khớp_lọc_bảng = (d: Dữ_Liệu_Ngày, bỏ_qua?: Khóa_Lọc) =>
   BỘ_LỌC_BẢNG.every(
     ({ khóa }) =>
-      khóa === bỏ_qua || !lọc_bảng.value[khóa] || giá_trị_lọc(d, khóa) === lọc_bảng.value[khóa],
+      khóa === bỏ_qua || !lọc_bảng.value[khóa] || khớp_giá_trị_lọc(d, khóa, lọc_bảng.value[khóa]),
   )
 // dòng đang bấm chọn trong bảng (ngày, '' = chưa chọn): tô nền xanh, chữ trắng
 const ngày_bảng_được_chọn = ref('')
@@ -492,7 +536,24 @@ const lựa_chọn_lọc_bảng = computed(
             const giá_trị = giá_trị_lọc(d, khóa)
             đếm.set(giá_trị, (đếm.get(giá_trị) ?? 0) + 1)
           }
-        return [khóa, [...đếm].sort(([a], [b]) => a.localeCompare(b, 'vi'))]
+        // cát hung xếp theo thứ tự Đại cát, Cát, Hao, Hung; các bộ lọc khác xếp theo bảng chữ cái
+        const thứ_tự_cát_hung = (nhãn: string) =>
+          CÁC_NHÃN_CÁT_HUNG.indexOf(nhãn as (typeof CÁC_NHÃN_CÁT_HUNG)[number])
+        const các_giá_trị = [...đếm].sort(([a], [b]) =>
+          khóa === 'cát_hung' ? thứ_tự_cát_hung(a) - thứ_tự_cát_hung(b) : a.localeCompare(b, 'vi'),
+        )
+        if (!là_bát_quái(khóa)) return [khóa, các_giá_trị]
+        // thêm Chẵn / Lẻ lên đầu danh sách (kèm số ngày)
+        const số_ngày_chẵn_lẻ = [LỌC_CHẴN, LỌC_LẺ].map(
+          (nhãn) =>
+            [
+              nhãn,
+              dữ_liệu_bảng.value.filter(
+                (d) => khớp_lọc_bảng(d, khóa) && khớp_giá_trị_lọc(d, khóa, nhãn),
+              ).length,
+            ] as [string, number],
+        )
+        return [khóa, [...số_ngày_chẵn_lẻ.filter(([, n]) => n > 0), ...các_giá_trị]]
       }),
     ) as Record<Khóa_Lọc, [string, number][]>,
 )
@@ -690,15 +751,28 @@ const tìm_ra_sau = (thời_điểm: number, ba_số: string) => {
   }
   return undefined
 }
-// Lọc theo thứ: lô ra nhiều của ngày mà tuần sau (cùng thứ, +7 ngày) cũng ra thì tô nền này
-const NỀN_LÔ_TUẦN_SAU = '#fca5a5'
+// Lọc theo thứ (tuần sau, +7 ngày) hoặc theo ngày (tháng sau, cùng ngày): lô ra nhiều của ngày mà kỳ sau cũng ra thì tô nền này
+const NỀN_LÔ_KỲ_SAU = '#fca5a5'
 const thứ_lọc_tổng = ref<'' | number>('') // '' = tất cả các thứ
 const ngày_lọc_tổng = ref<'' | number>('') // '' = tất cả; còn lại = ngày trong tháng (1–31), vd 14 → 14/10, 14/11...
+// Lọc 3 số cuối của tổng cột ĐB: '' = tất cả, 'lặp' = các số 000, 111, ..., 999, hoặc 1 số lặp cụ thể
+const SỐ_BA_CHỮ_SỐ_LẶP = Array.from({ length: 10 }, (_, i) => String(i).repeat(3))
+const ba_số_lọc_tổng = ref('')
+// Lọc cách nhau N ngày: chỉ giữ các ngày cách ngày có dữ liệu mới nhất N, 2N, 3N... ngày; kỳ sau = +N ngày
+const SỐ_NGÀY_CÁCH_LỌC = [2, 8]
+const cách_ngày_lọc_tổng = ref<'' | number>('')
 const bảng_tổng_giải = computed(() =>
   [...hàng_theo_ngày.value.entries()]
     .filter(([ngày]) => !năm_lọc.value || ngày.slice(-4) === năm_lọc.value)
     .filter(
       ([ngày]) => ngày_lọc_tổng.value === '' || Number(ngày.split('/')[0]) === ngày_lọc_tổng.value,
+    )
+    .filter(
+      ([ngày]) =>
+        cách_ngày_lọc_tổng.value === '' ||
+        Math.round((ngày_dữ_liệu_mới_nhất.value - đổi_ngày_thành_số(ngày)) / MILI_GIÂY_MỖI_NGÀY) %
+          cách_ngày_lọc_tổng.value ===
+          0,
     )
     .filter(
       ([ngày]) =>
@@ -716,17 +790,45 @@ const bảng_tổng_giải = computed(() =>
       })
       // lô 2 con ra từ 2 lần trở lên trong ngày (mọi đài), nhiều nhất trước
       const thời_điểm = đổi_ngày_thành_số(ngày)
-      // đang lọc theo thứ: mỗi lô kèm số lần ra ở cùng thứ tuần sau (undefined = không lọc hoặc tuần sau chưa có kết quả)
-      const lô_tuần_sau =
-        thứ_lọc_tổng.value === ''
-          ? undefined
-          : lô_2_con_theo_ngày.value.get(
-              đổi_thời_điểm_thành_ngày(thời_điểm + 7 * MILI_GIÂY_MỖI_NGÀY),
-            )?.lô
+      // đang lọc theo thứ: mỗi lô kèm số lần ra ở cùng thứ tuần sau; đang lọc cùng ngày: kèm số lần ra ở cùng ngày tháng sau
+      // (lần = undefined khi kỳ sau chưa có kết quả; tháng sau không có ngày đó thì bỏ qua)
+      const ngày_gốc = new Date(thời_điểm)
+      const thời_điểm_tháng_sau = Date.UTC(
+        ngày_gốc.getUTCFullYear(),
+        ngày_gốc.getUTCMonth() + 1,
+        ngày_gốc.getUTCDate(),
+      )
+      const các_kỳ_của_lô = [
+        ...(thứ_lọc_tổng.value !== ''
+          ? [{ nhãn: 'tuần sau', thời_điểm: thời_điểm + 7 * MILI_GIÂY_MỖI_NGÀY }]
+          : []),
+        ...(cách_ngày_lọc_tổng.value !== ''
+          ? [
+              {
+                nhãn: `sau ${cách_ngày_lọc_tổng.value} ngày`,
+                thời_điểm: thời_điểm + cách_ngày_lọc_tổng.value * MILI_GIÂY_MỖI_NGÀY,
+              },
+            ]
+          : []),
+        ...(ngày_lọc_tổng.value !== '' &&
+        new Date(thời_điểm_tháng_sau).getUTCMonth() === (ngày_gốc.getUTCMonth() + 1) % 12
+          ? [{ nhãn: 'tháng sau', thời_điểm: thời_điểm_tháng_sau }]
+          : []),
+      ].map(({ nhãn, thời_điểm: lúc }) => ({
+        nhãn,
+        lô: lô_2_con_theo_ngày.value.get(đổi_thời_điểm_thành_ngày(lúc))?.lô,
+      }))
       const lô_nhiều = [...(lô_2_con_theo_ngày.value.get(ngày)?.lô ?? [])]
         .filter(([, lần]) => lần >= 2)
         .sort(([a, la], [b, lb]) => lb - la || a.localeCompare(b))
-        .map(([số, lần]) => ({ số, lần, lần_tuần_sau: lô_tuần_sau && (lô_tuần_sau.get(số) ?? 0) }))
+        .map(([số, lần]) => ({
+          số,
+          lần,
+          các_kỳ_sau: các_kỳ_của_lô.map(({ nhãn, lô }) => ({
+            nhãn,
+            lần: lô ? (lô.get(số) ?? 0) : undefined,
+          })),
+        }))
       const ba_số = String(tổng[0] % 1000).padStart(3, '0')
       const ra_sau = tìm_ra_sau(thời_điểm, ba_số)
       // chưa đủ số ngày để kết luận (dữ liệu mới nhất chưa tới hết khoảng xem)
@@ -737,19 +839,21 @@ const bảng_tổng_giải = computed(() =>
       // 2 số cuối của tổng cột G8 dự đoán cho tuần sau (lọc theo thứ: cùng thứ tuần sau) và tháng sau
       // (lọc theo ngày: cùng ngày tháng sau, bỏ qua nếu tháng sau không có ngày đó); từ 1 lô 2 con trở lên thì tô đỏ
       const số_g8 = String(tổng[tổng.length - 1] % 100).padStart(2, '0')
-      const ngày_gốc = new Date(thời_điểm)
-      const ngày_tháng_sau = Date.UTC(
-        ngày_gốc.getUTCFullYear(),
-        ngày_gốc.getUTCMonth() + 1,
-        ngày_gốc.getUTCDate(),
-      )
       const các_kỳ_sau = [
         ...(thứ_lọc_tổng.value !== ''
           ? [{ nhãn: 'tuần sau', thời_điểm: thời_điểm + 7 * MILI_GIÂY_MỖI_NGÀY }]
           : []),
+        ...(cách_ngày_lọc_tổng.value !== ''
+          ? [
+              {
+                nhãn: `sau ${cách_ngày_lọc_tổng.value} ngày`,
+                thời_điểm: thời_điểm + cách_ngày_lọc_tổng.value * MILI_GIÂY_MỖI_NGÀY,
+              },
+            ]
+          : []),
         ...(ngày_lọc_tổng.value !== '' &&
-        new Date(ngày_tháng_sau).getUTCMonth() === (ngày_gốc.getUTCMonth() + 1) % 12
-          ? [{ nhãn: 'tháng sau', thời_điểm: ngày_tháng_sau }]
+        new Date(thời_điểm_tháng_sau).getUTCMonth() === (ngày_gốc.getUTCMonth() + 1) % 12
+          ? [{ nhãn: 'tháng sau', thời_điểm: thời_điểm_tháng_sau }]
           : []),
       ].map(({ nhãn, thời_điểm: lúc }) => {
         const ngày_sau = đổi_thời_điểm_thành_ngày(lúc)
@@ -770,6 +874,13 @@ const bảng_tổng_giải = computed(() =>
         các_kỳ_sau,
       }
     })
+    .filter(
+      (dòng) =>
+        ba_số_lọc_tổng.value === '' ||
+        (ba_số_lọc_tổng.value === 'lặp'
+          ? SỐ_BA_CHỮ_SỐ_LẶP.includes(dòng.ba_số)
+          : dòng.ba_số === ba_số_lọc_tổng.value),
+    )
     .sort((a, b) => b.thời_điểm - a.thời_điểm),
 )
 // Option 4: chọn 1 số 00–99, mỗi dòng 1 tuần (chủ nhật → thứ 7), mỗi ô là số lô của số đó trong ngày
@@ -1258,6 +1369,7 @@ const đếm_ngược_tết = computed(() => {
                     padding: '2px 8px',
                     whiteSpace: 'nowrap',
                     borderBottom: '1px solid rgba(128, 128, 128, 0.5)',
+                    background: màu_tiêu_đề_cột(tên),
                   }"
                 >
                   {{ tên }}
@@ -1566,7 +1678,7 @@ const đếm_ngược_tết = computed(() => {
 
       <template v-else-if="lựa_chọn === 'tổng_giải'">
         <div :style="{ marginTop: '6px' }">
-          Mỗi ngày, cộng theo chiều dọc từng cột kết quả của tất cả các đài trong ngày. Lọc theo thứ
+          Lọc theo thứ
           <select v-model="thứ_lọc_tổng">
             <option value="">tất cả</option>
             <option v-for="mục in THỨ_THEO_TUẦN" :key="mục.thứ" :value="mục.thứ">
@@ -1578,10 +1690,18 @@ const đếm_ngược_tết = computed(() => {
             <option value="">tất cả</option>
             <option v-for="n in 31" :key="n" :value="n">{{ n }}</option>
           </select>
-          của các tháng ({{ bảng_tổng_giải.length }} ngày)
+          của các tháng, cách nhau
+          <select v-model="cách_ngày_lọc_tổng">
+            <option value="">tất cả</option>
+            <option v-for="n in SỐ_NGÀY_CÁCH_LỌC" :key="n" :value="n">{{ n }} ngày</option>
+          </select>
+          ({{ bảng_tổng_giải.length }} ngày)
         </div>
         <!-- tổng hợp dự đoán G8 (hiện khi lọc theo thứ hoặc theo ngày) -->
-        <div v-if="thứ_lọc_tổng !== '' || ngày_lọc_tổng !== ''" :style="{ marginTop: '6px' }">
+        <div
+          v-if="thứ_lọc_tổng !== '' || ngày_lọc_tổng !== '' || cách_ngày_lọc_tổng !== ''"
+          :style="{ marginTop: '6px' }"
+        >
           <div
             v-for="mục in [
               { nhãn: 'tổng (gồm cả tổng G8 < 100)', giá_trị: tổng_hợp_g8_kỳ_sau.tất_cả },
@@ -1594,17 +1714,22 @@ const đếm_ngược_tết = computed(() => {
           </div>
         </div>
         <div :style="{ marginTop: '6px' }">
-          3 số cuối của tổng cột ĐB (vd 1.953.260 → 260): xem trong
+          ĐB 3 số cuối, xem trong
           <select v-model="số_ngày_xem_tiếp">
             <option v-for="n in SỐ_NGÀY_XEM_TIẾP" :key="n" :value="n">{{ n }}</option>
           </select>
-          ngày tiếp theo có số 3 chữ số trở lên nào trùng 3 số cuối chưa:
+          ngày tiếp theo. Lọc 3 số cuối
+          <select v-model="ba_số_lọc_tổng">
+            <option value="">tất cả</option>
+            <option value="lặp">các số 000, 111, ... 999</option>
+            <option v-for="số in SỐ_BA_CHỮ_SỐ_LẶP" :key="số" :value="số">{{ số }}</option>
+          </select>
+          :
           <b>{{ tổng_hợp_đb_ba_số.ngày_ra }} / {{ tổng_hợp_đb_ba_số.số_ngày }}</b> ngày đã
           ra<template v-if="tổng_hợp_đb_ba_số.ngày_ra"
             >, trung bình sau
             {{ tổng_hợp_đb_ba_số.cách_trung_bình.toFixed(1).replace('.', ',') }} ngày</template
           >
-          (không tính ngày chưa đủ dữ liệu để kết luận).
         </div>
         <div :style="{ overflowX: 'auto', marginTop: '8px' }">
           <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '19px' }">
@@ -1618,7 +1743,7 @@ const đếm_ngược_tết = computed(() => {
                     'Cộng các tổng',
                     'Lô ra nhiều',
                     'ĐB 3 số cuối → ra sau',
-                    ...(thứ_lọc_tổng !== '' || ngày_lọc_tổng !== ''
+                    ...(thứ_lọc_tổng !== '' || ngày_lọc_tổng !== '' || cách_ngày_lọc_tổng !== ''
                       ? ['G8 2 số cuối → kỳ sau']
                       : []),
                   ]"
@@ -1667,7 +1792,9 @@ const đếm_ngược_tết = computed(() => {
                   <td />
                   <td />
                   <td />
-                  <td v-if="thứ_lọc_tổng !== '' || ngày_lọc_tổng !== ''" />
+                  <td
+                    v-if="thứ_lọc_tổng !== '' || ngày_lọc_tổng !== '' || cách_ngày_lọc_tổng !== ''"
+                  />
                 </tr>
                 <tr
                   :style="{ borderTop: '1px dashed rgba(128, 128, 128, 0.5)', fontWeight: 'bold' }"
@@ -1690,15 +1817,16 @@ const đếm_ngược_tết = computed(() => {
                         v-for="lô in dòng.lô_nhiều"
                         :key="lô.số"
                         :title="
-                          lô.lần_tuần_sau !== undefined
-                            ? `tuần sau ra ${lô.lần_tuần_sau} lần`
-                            : undefined
+                          lô.các_kỳ_sau
+                            .filter((kỳ) => kỳ.lần !== undefined)
+                            .map((kỳ) => `${kỳ.nhãn} ra ${kỳ.lần} lần`)
+                            .join(', ') || undefined
                         "
                         :style="{
                           marginRight: '10px',
-                          ...(lô.lần_tuần_sau
+                          ...(lô.các_kỳ_sau.some((kỳ) => kỳ.lần)
                             ? {
-                                background: NỀN_LÔ_TUẦN_SAU,
+                                background: NỀN_LÔ_KỲ_SAU,
                                 color: '#111827',
                                 padding: '0 3px',
                                 borderRadius: '3px',
@@ -1707,7 +1835,9 @@ const đếm_ngược_tết = computed(() => {
                         }"
                       >
                         {{ lô.số }}×{{ lô.lần }}
-                        <b v-if="lô.lần_tuần_sau">→ tuần sau ×{{ lô.lần_tuần_sau }}</b>
+                        <b v-for="kỳ in lô.các_kỳ_sau.filter((k) => k.lần)" :key="kỳ.nhãn"
+                          >→ {{ kỳ.nhãn }} ×{{ kỳ.lần }}
+                        </b>
                       </span>
                     </template>
                     <span v-else :style="{ opacity: 0.4 }">-</span>
@@ -1729,7 +1859,7 @@ const đếm_ngược_tết = computed(() => {
                   </td>
                   <!-- khi lọc theo thứ (tuần sau) hoặc theo ngày (tháng sau): 2 số cuối tổng G8, đỏ nếu kỳ sau ra từ 1 lô -->
                   <td
-                    v-if="thứ_lọc_tổng !== '' || ngày_lọc_tổng !== ''"
+                    v-if="thứ_lọc_tổng !== '' || ngày_lọc_tổng !== '' || cách_ngày_lọc_tổng !== ''"
                     :style="{ padding: '2px 12px', whiteSpace: 'nowrap' }"
                   >
                     <b :style="dòng.các_kỳ_sau.some((kỳ) => kỳ.lần) ? { color: '#dc2626' } : {}">{{
