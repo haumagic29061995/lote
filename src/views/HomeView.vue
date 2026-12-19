@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, h } from 'vue'
+import { ref, h, computed } from 'vue'
 import moment from 'moment'
 
 import {
@@ -57,6 +57,23 @@ const đang_mở_đầu_trang = ref<boolean>(true)
 
 const danh_sách_dữ_liệu_hiển_thị_45 = ref<Array<Đối_Tượng_Xổ_Số>>()
 const danh_sách_dữ_liệu_hiển_thị_55 = ref<Array<Đối_Tượng_Xổ_Số>>()
+
+// lọc danh sách con theo chục: '' = tất cả, 0 = 0–9, 1 = 10–19, ...
+const chục_lọc = ref<'' | number>('')
+const số_chục = computed(() => {
+  const dài_nhất = Math.max(
+    0,
+    ...[...(danh_sách_dữ_liệu_hiển_thị_45.value ?? []), ...(danh_sách_dữ_liệu_hiển_thị_55.value ?? [])]
+      .slice(0, số_dữ_liệu_sẽ_được_hiển_thị.value)
+      .map((dữ_liệu) => dữ_liệu.dự_đoán_ds_xuất_hiện.length),
+  )
+  // tổng 70 nằm ở chục thứ 8 (70 đến 79)
+  return Math.floor(dài_nhất / 10) + 1
+})
+// kỳ nào có "tổng danh sách" thuộc chục đang chọn (vd 70 → chọn "70 đến 79") mới hiện
+const thuộc_chục_đang_lọc = (dữ_liệu: Đối_Tượng_Xổ_Số) =>
+  chục_lọc.value === '' ||
+  Math.floor(dữ_liệu.dự_đoán_ds_xuất_hiện.length / 10) === chục_lọc.value
 
 //
 // chạy các hàm
@@ -378,6 +395,15 @@ function xem_dự_đoán_cho_tất_cả(
             }}</span>
           </div>
           <div>Hiển thị chi tiết: <input v-model="có_hiển_thị_chi_tiết" type="checkbox" /></div>
+          <div v-if="có_hiển_thị_chi_tiết">
+            Lọc theo tổng danh sách:
+            <select v-model="chục_lọc">
+              <option value="">Tất cả</option>
+              <option v-for="chục in số_chục" :key="chục" :value="chục - 1">
+                {{ (chục - 1) * 10 }} đến {{ (chục - 1) * 10 + 9 }}
+              </option>
+            </select>
+          </div>
         </div>
       </div>
       <div :style="{ textAlign: 'center' }">
@@ -411,6 +437,7 @@ function xem_dự_đoán_cho_tất_cả(
             0,
             số_dữ_liệu_sẽ_được_hiển_thị,
           )"
+          v-show="thuộc_chục_đang_lọc(dữ_liệu)"
           :key="`danh_sách_dữ_liệu-${vị_trí}`"
           :style="{ height: 'auto' }"
         >
@@ -443,7 +470,10 @@ function xem_dự_đoán_cho_tất_cả(
               "
               :style="{ display: 'flex', flexDirection: 'column', gap: '12px' }"
             >
-              <div v-for="(ds, vị_trí_xh) in dữ_liệu.dự_đoán_ds_xuất_hiện" :key="`${vị_trí_xh}ds`">
+              <div
+                v-for="(ds, vị_trí_xh) in dữ_liệu.dự_đoán_ds_xuất_hiện"
+                :key="`${vị_trí_xh}ds`"
+              >
                 <div>
                   {{ vị_trí_xh
                   }}<component :is="() => hiển_thị_ds_dự_đoán_xuất_hiện(ds, dữ_liệu, vị_trí_xh)" />
@@ -467,6 +497,7 @@ function xem_dự_đoán_cho_tất_cả(
             0,
             số_dữ_liệu_sẽ_được_hiển_thị,
           )"
+          v-show="thuộc_chục_đang_lọc(dữ_liệu)"
           :key="`danh_sách_dữ_liệu-${vị_trí}`"
           :style="{ height: 'auto' }"
         >
@@ -498,7 +529,10 @@ function xem_dự_đoán_cho_tất_cả(
               "
               :style="{ display: 'flex', flexDirection: 'column', gap: '12px' }"
             >
-              <div v-for="(ds, vị_trí_xh) in dữ_liệu.dự_đoán_ds_xuất_hiện" :key="`${vị_trí_xh}ds`">
+              <div
+                v-for="(ds, vị_trí_xh) in dữ_liệu.dự_đoán_ds_xuất_hiện"
+                :key="`${vị_trí_xh}ds`"
+              >
                 <div>
                   {{ vị_trí_xh
                   }}<component :is="() => hiển_thị_ds_dự_đoán_xuất_hiện(ds, dữ_liệu, vị_trí_xh)" />
