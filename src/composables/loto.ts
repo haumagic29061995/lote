@@ -1,3 +1,5 @@
+import { LINK_DANH_SÁCH_TAB_XSMN, link_xsmn } from '@/constants/lote'
+
 const SỐ_LẦN_THỬ_TỐI_ĐA = 3
 const THỜI_GIAN_CHỜ_MỖI_LẦN = 8000
 
@@ -150,6 +152,36 @@ export function nhóm_theo_số(các_dòng: Dòng_Loto[]): Nhóm_Số[] {
       }
     })
     .sort((a, b) => a.số.localeCompare(b.số))
+}
+
+const KHÓA_NHỚ_TAB_NĂM = 'loto_tab_năm'
+
+/**
+ * Tìm các tab tên đúng năm (vd "2028") của sheet XSMN, trả về [năm, link CSV] xếp theo năm.
+ * Đọc từ trang xuất bản của Google, không phải API chính thức: đọc được thì nhớ lại trong localStorage,
+ * lần nào không đọc được (lỗi mạng, quá giờ, Google đổi định dạng) thì dùng danh sách đã nhớ.
+ */
+export async function tìm_các_tab_năm(): Promise<[string, string][]> {
+  const bộ_hủy = new AbortController()
+  const hẹn_giờ = setTimeout(() => bộ_hủy.abort(new Error('quá giờ')), THỜI_GIAN_CHỜ_MỖI_LẦN)
+  try {
+    const phản_hồi = await fetch(LINK_DANH_SÁCH_TAB_XSMN, { signal: bộ_hủy.signal })
+    const html = await phản_hồi.text()
+    // mỗi tab ghi dạng: items.push({name: "2028", pageUrl: "...", gid: "123", ...})
+    const các_tab = [...html.matchAll(/name: "(\d{4})"[^}]*?gid: "(\d+)"/g)]
+      .map(([, năm, gid]): [string, string] => [năm, link_xsmn(gid)])
+      .sort(([a], [b]) => a.localeCompare(b))
+    if (các_tab.length === 0) throw new Error(`HTTP ${phản_hồi.status}, không thấy tab năm nào`)
+    localStorage.setItem(KHÓA_NHỚ_TAB_NĂM, JSON.stringify(các_tab))
+    return các_tab
+  } catch (lỗi) {
+    const đã_nhớ = localStorage.getItem(KHÓA_NHỚ_TAB_NĂM)
+    if (!đã_nhớ) throw new Error(`danh sách tab của sheet: ${(lỗi as Error).message}`)
+    console.warn('không đọc được danh sách tab của sheet, dùng danh sách đã nhớ:', lỗi)
+    return JSON.parse(đã_nhớ)
+  } finally {
+    clearTimeout(hẹn_giờ)
+  }
 }
 
 const chờ = (mili_giây: number) => new Promise((giải_quyết) => setTimeout(giải_quyết, mili_giây))

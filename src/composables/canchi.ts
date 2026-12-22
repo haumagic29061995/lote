@@ -319,3 +319,71 @@ export const bát_quái_ngày = (thời_điểm: number) => {
     },
   }
 }
+
+// ===== 12 trực =====
+export const TÊN_12_TRỰC = [
+  'Kiến',
+  'Trừ',
+  'Mãn',
+  'Bình',
+  'Định',
+  'Chấp',
+  'Phá',
+  'Nguy',
+  'Thành',
+  'Thu',
+  'Khai',
+  'Bế',
+] as const
+// Kinh độ mặt trời (độ) lúc 23:59 giờ Việt Nam (UTC+7) của ngày dương lịch (công thức Meeus, đủ chính xác để biết ngày đổi tiết)
+const kinh_độ_mặt_trời_cuối_ngày = (thời_điểm: number) => {
+  const jd = thời_điểm / 86_400_000 + 2_440_587.5 + 17 / 24
+  const t = (jd - 2_451_545) / 36_525
+  const rad = Math.PI / 180
+  const l0 = 280.46646 + 36_000.76983 * t
+  const m = (357.52911 + 35_999.05029 * t) * rad
+  const c =
+    (1.914602 - 0.004817 * t) * Math.sin(m) +
+    0.019993 * Math.sin(2 * m) +
+    0.000289 * Math.sin(3 * m)
+  const lệch = 0.00569 + 0.00478 * Math.sin((125.04 - 1934.136 * t) * rad)
+  return (((l0 + c - lệch) % 360) + 360) % 360
+}
+// Trực của ngày = (chi ngày − chi tháng tiết khí) mod 12. Tháng tiết khí đổi vào các tiết (Lập xuân 315° → tháng Dần, ...).
+// Ngày đổi tiết đã tính vào tháng mới nên trực lặp lại trực của ngày trước.
+export const trực_ngày = (thời_điểm: number) => {
+  const chi_ngày = (jdn_của_ngày(thời_điểm) + 1) % 12
+  const tháng = Math.floor(((kinh_độ_mặt_trời_cuối_ngày(thời_điểm) - 315 + 360) % 360) / 30)
+  const chi_tháng = (2 + tháng) % 12
+  return TÊN_12_TRỰC[(chi_ngày - chi_tháng + 12) % 12]
+}
+
+// ===== Thần số học (Pythagoras) =====
+export const Ý_NGHĨA_THẦN_SỐ: Record<number, string> = {
+  1: 'độc lập, khởi đầu',
+  2: 'hợp tác, cân bằng',
+  3: 'sáng tạo, giao tiếp',
+  4: 'ổn định, kỷ luật',
+  5: 'tự do, thay đổi',
+  6: 'yêu thương, trách nhiệm',
+  7: 'chiêm nghiệm, tri thức',
+  8: 'quyền lực, tài chính',
+  9: 'cho đi, hoàn thành',
+  11: 'trực giác, cảm hứng',
+  22: 'kiến tạo lớn',
+  33: 'chữa lành, phụng sự',
+}
+// Con số của ngày: cộng mọi chữ số của ngày/tháng/năm dương lịch, rút gọn tới khi còn 1 chữ số;
+// gặp số bậc thầy 11, 22, 33 thì dừng. Vd 22/12/2026: 2+2+1+2+2+0+2+6 = 17 → 8
+export const thần_số_ngày = (thời_điểm: number) => {
+  const d = new Date(thời_điểm)
+  const cộng_chữ_số = (chuỗi: string) => [...chuỗi].reduce((t, chữ_số) => t + Number(chữ_số), 0)
+  const các_chữ_số = `${d.getUTCDate()}${d.getUTCMonth() + 1}${d.getUTCFullYear()}`
+  let số = cộng_chữ_số(các_chữ_số)
+  let phép_tính = `${[...các_chữ_số].join(' + ')} = ${số}`
+  while (số > 9 && ![11, 22, 33].includes(số)) {
+    số = cộng_chữ_số(String(số))
+    phép_tính += ` → ${số}`
+  }
+  return { số, phép_tính, ý_nghĩa: Ý_NGHĨA_THẦN_SỐ[số] }
+}
