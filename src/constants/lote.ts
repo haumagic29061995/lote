@@ -1,12 +1,15 @@
 // Nguồn dữ liệu kết quả xổ số: Google Sheet xuất bản dạng CSV (Publish to web, tự xuất bản lại khi sửa sheet).
 // Không có dữ liệu dự phòng: nếu không tải được thì app báo lỗi và cho tải lại.
+// Tab lote45 (tab duy nhất của sheet) do Apps Script src/assets/appscript/lote45.gs cập nhật.
 export const LINK_CSV_LOTE_45 =
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTuQHHFRzAmMC_tHRnu8cCrr1k2eofH6e3cyk2_YqFfNmREGfR6cSyuIQJnr7OulqrBHF9wMueqpCsY/pub?gid=1819524273&single=true&output=csv'
 
+// Tab lote55 (tab duy nhất của sheet) do Apps Script src/assets/appscript/lote55.gs cập nhật.
 export const LINK_CSV_LOTE_55 =
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vQvXzBIgByEQchrAuLnQJsBrzcm1V64WMbQvDURph3nk7eMz13T26APw3jo466Ijt4m9Gg4q6zgT3bx/pub?gid=974883964&single=true&output=csv'
 
 // Kết quả XSMN (Tỉnh | Ngày | 18 số) do Apps Script ghi vào Google Sheet, mỗi năm 1 tab tên đúng năm (vd "2028").
+// Script lưu ở src/assets/appscript/xsmn.gs, tự tạo tab năm khi ghi kết quả đầu tiên của năm đó.
 // Đã Publish to web "Entire document" nên tab mới tự được xuất bản, không cần xuất bản lại.
 // App tự tìm các tab năm (xem tìm_các_tab_năm): năm mới chỉ cần tạo tab, không phải sửa gì ở đây.
 const LINK_XUẤT_BẢN_XSMN =
