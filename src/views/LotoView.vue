@@ -1060,7 +1060,7 @@ const ghi_âm_lịch = (thời_điểm: number) => {
   const âm = ngày_âm_lịch(thời_điểm)
   return `${hai_chữ_số(âm.ngày)}/${hai_chữ_số(âm.tháng)}/${âm.năm}${âm.nhuận ? ' (tháng nhuận)' : ''}`
 }
-// Hôm nay và 30 ngày trước đó (mới nhất ở trên): dùng cho các dòng ở Home, ô chọn ngày âm ở option 5, và chỉ các ngày này bấm được trong bảng
+// Hôm nay và 30 ngày trước đó (mới nhất ở trên): dùng cho ô chọn ngày âm, và chỉ các ngày này bấm được trong bảng
 const SỐ_NGÀY_GẦN = 30
 const các_ngày_gần = computed(() => {
   const hôm_nay = lấy_hôm_nay()
@@ -1170,20 +1170,22 @@ const bảng_lô_nhiều_nhất = computed(() => {
     .map(([số, lần]) => ({ số, lần }))
     .sort((a, b) => b.lần - a.lần || a.số.localeCompare(b.số))
 })
-// Home: số ngày × tháng (2 số cuối, như option 3) của hôm nay và 30 ngày trước đó, kèm số lô của số đó trong ngày.
-// 1 sao: số thuộc top (mặc định 20) nhiều lô nhất trong 4 tháng liền trước ngày đó. 3 sao: thuộc top của năm đó tính từ 1/1
+// Đánh sao các số ở option 5. 1 sao: số thuộc top (mặc định 20) nhiều lô nhất trong 4 tháng liền trước ngày đó. 3 sao: thuộc top của năm đó tính từ 1/1
 // nếu năm đã qua đủ 6 tháng (từ 1/7), chưa đủ thì của toàn bộ năm trước. Không tính chính ngày đó, để kết quả của ngày
 // không tự đẩy số lên top; bằng nhau thì xếp theo số như option 6. Không phụ thuộc ô "năm"
 const SỐ_THÁNG_TOP_LÔ = 4
 const SỐ_THÁNG_TỐI_THIỂU_CỦA_NĂM = 6
-// Chọn top bao nhiêu số thì được sao (dùng chung cho Home và option 5)
+// Chọn top bao nhiêu số thì được sao
 const CÁC_TOP_LÔ = [3, 5, 7, 10, 15, 17, 20]
 const số_lượng_top_lô = ref(20)
+// đổi ngày sang số 1 lần thôi, vì top_lô được gọi nhiều lần
+const lô_theo_thời_điểm = computed(() =>
+  [...lô_2_con_theo_ngày.value].map(([ngày, { lô }]) => ({ lúc: đổi_ngày_thành_số(ngày), lô })),
+)
 // top số nhiều lô nhất từ từ_lúc tới trước đến_lúc
 const top_lô = (từ_lúc: number, đến_lúc: number) => {
   const tổng = new Map<string, number>()
-  for (const [ngày, { lô }] of lô_2_con_theo_ngày.value) {
-    const lúc = đổi_ngày_thành_số(ngày)
+  for (const { lúc, lô } of lô_theo_thời_điểm.value) {
     if (lúc < từ_lúc || lúc >= đến_lúc) continue
     for (const [số, lần] of lô) tổng.set(số, (tổng.get(số) ?? 0) + lần)
   }
@@ -1206,7 +1208,7 @@ const top_lô_năm = (thời_điểm: number) => {
     ? { năm, các_số: top_lô(Date.UTC(năm, 0, 1), thời_điểm) }
     : { năm: năm - 1, các_số: top_lô(Date.UTC(năm - 1, 0, 1), Date.UTC(năm, 0, 1)) }
 }
-// Option 5, đang tìm 1 ngày âm: top 4 tháng (1 sao) và top năm (3 sao) tính từ dữ liệu trước ngày đang chọn (giống Home):
+// Option 5, đang tìm 1 ngày âm: top 4 tháng (1 sao) và top năm (3 sao) tính từ dữ liệu trước ngày đang chọn:
 // chọn hôm nay thì tới hết hôm qua, chọn hôm qua thì tới hết hôm kia...
 // Mọi dòng dùng chung, kể cả dòng của năm cũ (vd dòng 11/11/2025 vẫn xét theo năm 2026)
 const MÀU_1_SAO = '#facc15'
@@ -1219,28 +1221,6 @@ const top_lô_ngày_âm = computed(() => {
     năm: top_lô_năm(mốc),
   }
 })
-const các_dòng_home = computed(() =>
-  các_ngày_gần.value.map(({ nhãn, thời_điểm, ngày }) => {
-    const [số_ngày, số_tháng] = ngày.split('/').map(Number)
-    const số = hai_chữ_số((số_ngày * số_tháng) % 100)
-    const lô = lô_2_con_theo_ngày.value.get(ngày)?.lô
-    const top_năm = top_lô_năm(thời_điểm)
-    return {
-      nhãn,
-      ngày,
-      thời_điểm,
-      phép_tính: `${số_ngày} × ${số_tháng} = ${số_ngày * số_tháng}`,
-      số,
-      các_sao: [
-        ...(top_lô_4_tháng(thời_điểm).includes(số)
-          ? [{ sao: '★', nhãn: `${SỐ_THÁNG_TOP_LÔ} tháng` }]
-          : []),
-        ...(top_năm.các_số.includes(số) ? [{ sao: '★★★', nhãn: `năm ${top_năm.năm}` }] : []),
-      ],
-      lần: lô ? (lô.get(số) ?? 0) : undefined, // undefined = chưa có kết quả
-    }
-  }),
-)
 // Tổng hợp dự đoán G8 các ngày đang hiển thị (chỉ tính dự đoán đã có kết quả kỳ sau): số lô ra / số dự đoán / số dự đoán có ra,
 // tính cả nhóm tổng G8 < 100 và riêng nhóm tổng G8 < 100
 const tổng_hợp_g8_kỳ_sau = computed(() => {
@@ -1332,7 +1312,7 @@ const đếm_ngược_tết = computed(() => {
       minHeight: '100vh',
     }"
   >
-    <h3>Loto - {{ đếm_ngược_tết.nhãn }}</h3>
+    <h3>{{ đếm_ngược_tết.nhãn }}</h3>
 
     <div v-if="đang_tải">Đang tải...</div>
     <div v-else-if="lỗi" :style="{ color: '#dc2626' }">{{ lỗi }}</div>
@@ -1385,52 +1365,8 @@ const đếm_ngược_tết = computed(() => {
         </button>
       </div>
 
-      <template v-if="lựa_chọn === 'home'">
-        <div :style="{ marginTop: '6px' }">
-          đánh sao các số thuộc
-          <select v-model="số_lượng_top_lô">
-            <option v-for="n in CÁC_TOP_LÔ" :key="n" :value="n">top {{ n }}</option>
-          </select>
-        </div>
-        <div :style="{ margin: '6px 0', opacity: 0.6 }">
-          <div>
-            ★ = thuộc top {{ số_lượng_top_lô }} số ra nhiều lô nhất trong
-            {{ SỐ_THÁNG_TOP_LÔ }} tháng trước ngày đó
-          </div>
-          <div>
-            ★★★ = thuộc top {{ số_lượng_top_lô }} của năm (tính từ 1/1); năm chưa đủ
-            {{ SỐ_THÁNG_TỐI_THIỂU_CỦA_NĂM }} tháng thì tính toàn bộ năm trước
-          </div>
-        </div>
-        <div
-          v-for="dòng in các_dòng_home"
-          :key="dòng.ngày"
-          :style="{
-            padding: '5px 0',
-            fontSize: '20px',
-            borderBottom: '1px solid rgba(128, 128, 128, 0.3)',
-          }"
-        >
-          <b>{{ dòng.nhãn }}</b> {{ dòng.ngày }} ({{ tên_thứ(dòng.thời_điểm) }}): Ngày × tháng:
-          {{ dòng.phép_tính }} →
-          <b :style="{ fontSize: '24px', color: dòng.lần ? '#dc2626' : undefined }">{{
-            dòng.số
-          }}</b>
-          <span
-            v-for="mục in dòng.các_sao"
-            :key="mục.nhãn"
-            :style="{ marginLeft: '6px', color: '#facc15', whiteSpace: 'nowrap' }"
-            >{{ mục.sao }} <span :style="{ fontSize: '15px' }">({{ mục.nhãn }})</span></span
-          >
-          <!-- hôm nay chưa quay thì không ghi số lô -->
-          <template v-if="dòng.lần !== undefined">
-            – <b>{{ dòng.lần }} lô</b>
-          </template>
-          <span v-else-if="dòng.nhãn !== 'hôm nay'" :style="{ opacity: 0.6 }">
-            – chưa có kết quả</span
-          >
-        </div>
-      </template>
+      <!-- Home: trang mặc định, đang để trống -->
+      <template v-if="lựa_chọn === 'home'" />
 
       <template v-else-if="lựa_chọn === 'cần_mua'">
         <div :style="{ marginTop: '6px' }">
