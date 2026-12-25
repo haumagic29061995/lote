@@ -58,6 +58,13 @@ const đang_mở_đầu_trang = ref<boolean>(true)
 const danh_sách_dữ_liệu_hiển_thị_45 = ref<Array<Đối_Tượng_Xổ_Số>>()
 const danh_sách_dữ_liệu_hiển_thị_55 = ref<Array<Đối_Tượng_Xổ_Số>>()
 
+// số dự đoán đang xem của từng kỳ, dùng để tô xanh trong ma trận của "xem danh sách"
+const số_dự_đoán_đang_xem = ref<
+  Record<string, { vị_trí_danh_sách: number; ds_vị_trí: number[] } | undefined>
+>({})
+const tạo_khóa_kỳ = (dữ_liệu: Đối_Tượng_Xổ_Số) =>
+  `${dữ_liệu.loại_xổ_số}-${dữ_liệu.vị_trí_dữ_liệu}`
+
 // lọc danh sách con theo chục: '' = tất cả, 0 = 0–9, 1 = 10–19, ...
 const chục_lọc = ref<'' | number>('')
 const số_chục = computed(() => {
@@ -198,26 +205,32 @@ function hiển_thị_ds_dự_đoán_xuất_hiện(
   const số_lần = dữ_liệu.số_lần_xuất_hiện_ds[vị_trí_danh_sách] || []
   const kết_quả_sau_đó = dữ_liệu.dữ_liệu_kỳ_sau_đó?.kết_quả_xổ_số || []
   const kết_quả_hiện_tại = dữ_liệu.kết_quả_xổ_số || []
+  const đang_xem = số_dự_đoán_đang_xem.value[tạo_khóa_kỳ(dữ_liệu)]
+  const ds_vị_trí_tô_xanh =
+    đang_xem?.vị_trí_danh_sách === vị_trí_danh_sách ? đang_xem.ds_vị_trí : []
   return h(
     'div',
     { style: { width: '240px', display: 'flex', flexWrap: 'wrap' } },
-    danh_sách.map((số_dự_đoán, vị_trí) =>
-      h(
+    danh_sách.map((số_dự_đoán, vị_trí) => {
+      const tô_xanh = ds_vị_trí_tô_xanh.includes(vị_trí)
+      return h(
         'div',
         { key: `row-dự_đoán${vị_trí}`, style: { width: '40px' } },
         h(
           'span',
           {
             style: {
-              color: kết_quả_sau_đó.includes(số_dự_đoán) ? 'red' : null,
+              // nền xanh để số trúng vẫn giữ được chữ đỏ
+              background: tô_xanh ? 'palegreen' : null,
+              color: kết_quả_sau_đó.includes(số_dự_đoán) ? 'red' : tô_xanh ? 'black' : null,
               border: kết_quả_hiện_tại.includes(số_dự_đoán) ? '1px solid blue' : null,
             },
           },
           // số kèm số lần xuất hiện, ví dụ "07:3"
           số_lần[vị_trí] === undefined ? `${số_dự_đoán}` : `${số_dự_đoán}:${số_lần[vị_trí]}`,
         ),
-      ),
-    ),
+      )
+    }),
   )
 }
 
@@ -269,6 +282,51 @@ function tạo_ds_xuất_hiện_tại_vị_trí_chỉ_định(
   }
 }
 
+// gom vị trí dự đoán của tất cả các kỳ trước kỳ đang xem
+function lấy_tất_cả_ds_vị_trí_dự_đoán(
+  danh_sách_dữ_liệu: Array<Đối_Tượng_Xổ_Số>,
+  dữ_liệu: Đối_Tượng_Xổ_Số,
+): number[][] {
+  return danh_sách_dữ_liệu
+    .slice(dữ_liệu.vị_trí_dữ_liệu + 1)
+    .flatMap((dữ_liệu_trước_đó) => dữ_liệu_trước_đó.vị_trí_ds_xuất_hiện)
+}
+
+// "danh sách" và "vị trí" là cặp số được in ra khi xem dự đoán, vd "ds 3 vị trí 120"
+function xem_số_dự_đoán(
+  sự_kiện: Event,
+  danh_sách_dữ_liệu: Array<Đối_Tượng_Xổ_Số>,
+  dữ_liệu: Đối_Tượng_Xổ_Số,
+) {
+  const biểu_mẫu = new FormData(sự_kiện.currentTarget as HTMLFormElement)
+  const vị_trí = Number(biểu_mẫu.get('vị_trí'))
+  const vị_trí_danh_sách = Number(biểu_mẫu.get('danh_sách'))
+
+  // bỏ tô xanh của lần xem trước, kể cả khi lần này nhập sai
+  const khóa_kỳ = tạo_khóa_kỳ(dữ_liệu)
+  số_dự_đoán_đang_xem.value[khóa_kỳ] = undefined
+
+  const danh_sách = dữ_liệu.dự_đoán_ds_xuất_hiện[vị_trí_danh_sách]
+  if (!danh_sách) {
+    console.log(
+      `không có danh sách ${vị_trí_danh_sách}, tổng danh sách: ${dữ_liệu.dự_đoán_ds_xuất_hiện.length}`,
+    )
+    return
+  }
+
+  const tất_cả_ds_vị_trí = lấy_tất_cả_ds_vị_trí_dự_đoán(danh_sách_dữ_liệu, dữ_liệu)
+  const ds_vị_trí = tất_cả_ds_vị_trí[vị_trí]
+  if (!ds_vị_trí) {
+    console.log(`không có vị trí ${vị_trí}, tổng vị trí: ${tất_cả_ds_vị_trí.length}`)
+    return
+  }
+
+  số_dự_đoán_đang_xem.value[khóa_kỳ] = { vị_trí_danh_sách, ds_vị_trí }
+
+  const ds_dự_đoán = ds_vị_trí.map((vị_trí_số) => danh_sách[vị_trí_số])
+  console.log(`số dự đoán tại ds ${vị_trí_danh_sách} vị trí ${vị_trí}: `, ds_dự_đoán.join(', '))
+}
+
 function xem_dự_đoán_cho_tất_cả(
   danh_sách_dữ_liệu: Array<Đối_Tượng_Xổ_Số>,
   dữ_liệu: Đối_Tượng_Xổ_Số,
@@ -283,14 +341,7 @@ function xem_dự_đoán_cho_tất_cả(
 
   const kết_quả_xổ_số = dữ_liệu.dữ_liệu_kỳ_sau_đó?.kết_quả_xổ_số || []
   const dự_đoán_ds_xuất_hiện = dữ_liệu.dự_đoán_ds_xuất_hiện
-  const tất_cả_ds_vị_trí_dự_đoán: number[][] = []
-
-  // lấy tất cả vị trí dự đoán
-  for (let k = dữ_liệu.vị_trí_dữ_liệu + 1; k < danh_sách_dữ_liệu.length; k++) {
-    const dữ_liệu_tiếp_theo = danh_sách_dữ_liệu[k]
-    tất_cả_ds_vị_trí_dự_đoán.push(
-      ...dữ_liệu_tiếp_theo.vị_trí_ds_xuất_hiện)
-  }
+  const tất_cả_ds_vị_trí_dự_đoán = lấy_tất_cả_ds_vị_trí_dự_đoán(danh_sách_dữ_liệu, dữ_liệu)
 
   console.log('tất cả vị trí dự đoán: ', tất_cả_ds_vị_trí_dự_đoán.length)
 
@@ -464,6 +515,28 @@ function xem_dự_đoán_cho_tất_cả(
                 xem danh sách
               </button>
             </div>
+            <form
+              :style="{ display: 'flex', gap: '4px', marginTop: '4px' }"
+              @submit.prevent="xem_số_dự_đoán($event, dữ_liệu_xổ_số_55, dữ_liệu)"
+            >
+              <input
+                name="vị_trí"
+                type="number"
+                min="0"
+                required
+                placeholder="vị trí"
+                :style="{ width: '80px' }"
+              />
+              <input
+                name="danh_sách"
+                type="number"
+                min="0"
+                required
+                placeholder="danh sách"
+                :style="{ width: '80px' }"
+              />
+              <button type="submit">xem số dự đoán</button>
+            </form>
             <div
               v-if="
                 dữ_liệu.dự_đoán_ds_xuất_hiện.length > 0 && dữ_liệu.hiển_thị_dự_đoán_ds_xuất_hiện
@@ -523,6 +596,28 @@ function xem_dự_đoán_cho_tất_cả(
                 xem danh sách
               </button>
             </div>
+            <form
+              :style="{ display: 'flex', gap: '4px', marginTop: '4px' }"
+              @submit.prevent="xem_số_dự_đoán($event, dữ_liệu_xổ_số_45, dữ_liệu)"
+            >
+              <input
+                name="vị_trí"
+                type="number"
+                min="0"
+                required
+                placeholder="vị trí"
+                :style="{ width: '80px' }"
+              />
+              <input
+                name="danh_sách"
+                type="number"
+                min="0"
+                required
+                placeholder="danh sách"
+                :style="{ width: '80px' }"
+              />
+              <button type="submit">xem số dự đoán</button>
+            </form>
             <div
               v-if="
                 dữ_liệu.dự_đoán_ds_xuất_hiện.length > 0 && dữ_liệu.hiển_thị_dự_đoán_ds_xuất_hiện
