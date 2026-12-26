@@ -357,33 +357,3 @@ export const trực_ngày = (thời_điểm: number) => {
   const chi_tháng = (2 + tháng) % 12
   return TÊN_12_TRỰC[(chi_ngày - chi_tháng + 12) % 12]
 }
-
-// ===== Thần số học (Pythagoras) =====
-export const Ý_NGHĨA_THẦN_SỐ: Record<number, string> = {
-  1: 'độc lập, khởi đầu',
-  2: 'hợp tác, cân bằng',
-  3: 'sáng tạo, giao tiếp',
-  4: 'ổn định, kỷ luật',
-  5: 'tự do, thay đổi',
-  6: 'yêu thương, trách nhiệm',
-  7: 'chiêm nghiệm, tri thức',
-  8: 'quyền lực, tài chính',
-  9: 'cho đi, hoàn thành',
-  11: 'trực giác, cảm hứng',
-  22: 'kiến tạo lớn',
-  33: 'chữa lành, phụng sự',
-}
-// Con số của ngày: cộng mọi chữ số của ngày/tháng/năm dương lịch, rút gọn tới khi còn 1 chữ số;
-// gặp số bậc thầy 11, 22, 33 thì dừng. Vd 22/12/2026: 2+2+1+2+2+0+2+6 = 17 → 8
-export const thần_số_ngày = (thời_điểm: number) => {
-  const d = new Date(thời_điểm)
-  const cộng_chữ_số = (chuỗi: string) => [...chuỗi].reduce((t, chữ_số) => t + Number(chữ_số), 0)
-  const các_chữ_số = `${d.getUTCDate()}${d.getUTCMonth() + 1}${d.getUTCFullYear()}`
-  let số = cộng_chữ_số(các_chữ_số)
-  let phép_tính = `${[...các_chữ_số].join(' + ')} = ${số}`
-  while (số > 9 && ![11, 22, 33].includes(số)) {
-    số = cộng_chữ_số(String(số))
-    phép_tính += ` → ${số}`
-  }
-  return { số, phép_tính, ý_nghĩa: Ý_NGHĨA_THẦN_SỐ[số] }
-}
