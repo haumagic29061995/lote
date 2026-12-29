@@ -69,7 +69,7 @@ const CÁC_LỰA_CHỌN: { giá_trị: Lựa_Chọn; nhãn: string; nhãn_ngắn
   },
   { giá_trị: 'dữ_liệu_gốc', nhãn: 'Dữ liệu gốc', nhãn_ngắn: 'Dữ liệu gốc' },
 ]
-const NỀN_TRANG = '#010010'
+const NỀN_TRANG = 'rgb(7 4 28)'
 // Cỡ chữ: phóng to/thu nhỏ cả trang (zoom) vì nhiều chỗ đặt cỡ chữ cố định; nhớ lựa chọn trong localStorage
 const CÁC_CỠ_CHỮ = [30, 50, 70, 80, 90, 100, 110, 125, 150, 175, 200]
 const cỡ_chữ = ref(Number(localStorage.getItem('loto_cỡ_chữ')) || 100)
@@ -1718,6 +1718,24 @@ const tổng_hợp_so_năm_trước = computed(() =>
     })
     .filter((nhóm) => nhóm.số_ngày),
 )
+// 3 số dự đoán của cùng ngày năm trước có ra lại vào ngày năm nay không
+const lô_năm_nay_của_số = (ngày: string, số: string) =>
+  lô_2_con_theo_ngày.value.get(ngày)?.lô.get(số) ?? 0
+const tổng_hợp_ra_lại_năm_nay = computed(() => {
+  const các_ngày = bảng_dự_đoán_3_số.value.các_dòng.flatMap((dòng) => {
+    const trước = dòng_năm_trước.value.get(dòng.thời_điểm)
+    if (!trước || !dòng.có_kết_quả) return []
+    const lô_ra = trước.các_số.reduce((t, { số }) => t + lô_năm_nay_của_số(dòng.ngày, số), 0)
+    return [{ lô_ra, chọn_bừa: (dòng.tổng_lô_của_ngày * SỐ_LƯỢNG_DỰ_ĐOÁN) / 100 }]
+  })
+  return {
+    số_ngày: các_ngày.length,
+    ngày_có_ra: các_ngày.filter(({ lô_ra }) => lô_ra > 0).length,
+    lô_ra: các_ngày.reduce((t, { lô_ra }) => t + lô_ra, 0),
+    chọn_bừa: các_ngày.reduce((t, { chọn_bừa }) => t + chọn_bừa, 0),
+  }
+})
+const KIỂU_NĂM_NAY = { marginTop: '2px', fontSize: '15px' }
 // Cộng các ngày đã có kết quả, kèm mức chọn bừa 3 số (mỗi lô có 1/100 khả năng là số đó) để biết cách này có hơn không
 const tổng_hợp_dự_đoán_3_số = computed(() => {
   const các_dòng = bảng_dự_đoán_3_số.value.các_dòng.filter((dòng) => dòng.có_kết_quả)
@@ -1855,6 +1873,7 @@ const LỰA_CHỌN_TUẦN_HOME = [
   { nhãn: 'tuần trước', các_tuần: [1] },
   { nhãn: '3 tuần trước', các_tuần: [3] },
   { nhãn: '14 tuần trước', các_tuần: [14] },
+  { nhãn: 'so sánh tuần trước và 3 tuần trước', các_tuần: [1, 3] },
   { nhãn: 'so sánh tuần trước, 3 tuần trước và 14 tuần trước', các_tuần: [1, 3, 14] },
 ]
 const lựa_chọn_tuần_home = ref(0)
@@ -1909,7 +1928,7 @@ const tính_home_của_ngày = (thời_điểm: number) => {
     các_nguồn,
     các_năm_trước,
     các_số,
-    // khi so sánh: các số có ở cả 3 tuần, rồi các số có ở đúng 2 tuần
+    // khi so sánh: các số có ở mọi tuần, rồi các số có ở ít tuần hơn (tới 2 tuần)
     các_nhóm_trùng: Array.from({ length: các_nguồn.length - 1 }, (_, i) => {
       const số_tuần = các_nguồn.length - i
       return {
@@ -2190,7 +2209,7 @@ const đếm_ngược_tết = computed(() => {
                       whiteSpace: 'nowrap',
                       // khi so sánh: số chỉ có ở 1 tuần thì tô vàng ô của tuần đó
                       ...(nguồn && khối.các_nguồn.length > 1 && mục.số_nguồn === 1
-                        ? { background: '#fde047', color: '#111827' }
+                        ? { background: '#fef08a', color: '#111827' }
                         : {}),
                     }"
                   >
@@ -3055,14 +3074,19 @@ const đếm_ngược_tết = computed(() => {
         <div :style="{ marginTop: '6px' }">
           xem các số của năm trước có ra vào ngày đó năm nay không, chọn các số (số có ra thì
           <b :style="{ color: MÀU_SỐ_CÓ_RA }">màu đỏ</b>)
-          <label
-            v-for="lần in các_nhóm_lô"
-            :key="lần"
-            :style="{ marginLeft: '8px', whiteSpace: 'nowrap' }"
-          >
-            <input v-model="nhóm_lô_được_chọn" type="checkbox" :value="lần" />
-            {{ lần }} lô
-          </label>
+          <!-- flexWrap: màn hình hẹp thì các ô tự xuống dòng -->
+          <div :style="{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginTop: '6px' }">
+            <label v-for="lần in các_nhóm_lô" :key="lần" :style="{ whiteSpace: 'nowrap' }">
+              <!-- to gấp đôi checkbox ở các option khác (20px) -->
+              <input
+                v-model="nhóm_lô_được_chọn"
+                type="checkbox"
+                :value="lần"
+                :style="{ width: '40px', height: '40px' }"
+              />
+              {{ lần }} lô
+            </label>
+          </div>
         </div>
         <div :style="{ marginTop: '6px' }">
           <div><u>gạch dưới</u> = số có lô ở ít nhất 2 năm trước khác nhau</div>
@@ -3270,11 +3294,11 @@ const đếm_ngược_tết = computed(() => {
               {{ mục.nhãn }}
             </option>
           </select>
-          <label :style="{ marginLeft: '12px', whiteSpace: 'nowrap' }">
+          <label :style="{ display: 'inline-block', marginRight: '12px' }">
             <input v-model="so_với_năm_trước" type="checkbox" />
             so với cùng ngày năm trước
           </label>
-          <label :style="{ marginLeft: '12px', whiteSpace: 'nowrap' }">
+          <label :style="{ display: 'inline-block', marginRight: '12px' }">
             <input v-model="bỏ_số_nên_tránh" type="checkbox" />
             bỏ số nên tránh (đài đang rất ít ra)
           </label>
@@ -3329,6 +3353,15 @@ const đếm_ngược_tết = computed(() => {
             >
             <span :style="{ opacity: 0.6 }">
               ({{ ((nhóm.năm_nay_xanh / nhóm.số_ngày) * 100).toFixed(0) }}%)</span
+            >
+          </div>
+          <div v-if="tổng_hợp_ra_lại_năm_nay.số_ngày">
+            3 số của năm trước ra lại năm nay:
+            <b>{{ tổng_hợp_ra_lại_năm_nay.ngày_có_ra }} / {{ tổng_hợp_ra_lại_năm_nay.số_ngày }}</b>
+            ngày có ra, tổng
+            <b :style="{ color: '#f97316' }">{{ tổng_hợp_ra_lại_năm_nay.lô_ra }} lô</b>
+            <span :style="{ opacity: 0.6 }">
+              (chọn bừa 3 số: khoảng {{ tổng_hợp_ra_lại_năm_nay.chọn_bừa.toFixed(0) }} lô)</span
             >
           </div>
         </template>
@@ -3488,6 +3521,16 @@ const đếm_ngược_tết = computed(() => {
                         :style="KIỂU_NÊN_TRÁNH"
                         >{{ mục.nên_tránh }}</span
                       >
+                      <!-- số này có ra lại vào ngày của năm nay không -->
+                      <div v-if="dòng.có_kết_quả" :style="KIỂU_NĂM_NAY">
+                        năm nay:
+                        <b
+                          v-if="lô_năm_nay_của_số(dòng.ngày, mục.số)"
+                          :style="{ color: màu_xanh_đỏ(true) }"
+                          >ra ×{{ lô_năm_nay_của_số(dòng.ngày, mục.số) }}</b
+                        >
+                        <span v-else :style="{ opacity: 0.6 }">không ra</span>
+                      </div>
 
                       <div
                         v-if="i === trước.các_số.length - 1 && trước.bằng_điểm.length"
