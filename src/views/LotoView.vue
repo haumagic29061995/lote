@@ -27,7 +27,6 @@ type Lựa_Chọn =
   | 'lô_âm_lịch'
   | 'lô_nhiều_nhất'
   | 'dự_đoán_3_số'
-  | 'chữ_số_lệch'
   | 'dữ_liệu_gốc'
 const lựa_chọn = ref<Lựa_Chọn>('home')
 // nhãn đầy đủ cho ô chọn ở đầu trang, nhãn ngắn cho hộp nhỏ cố định khi cuộn xuống
@@ -67,11 +66,6 @@ const CÁC_LỰA_CHỌN: { giá_trị: Lựa_Chọn; nhãn: string; nhãn_ngắn
     giá_trị: 'dự_đoán_3_số',
     nhãn: '6. Dự đoán mỗi ngày 3 số ra nhiều nhất ở cùng thứ các tuần trước',
     nhãn_ngắn: '6. Dự đoán 3 số',
-  },
-  {
-    giá_trị: 'chữ_số_lệch',
-    nhãn: '7. Chữ số lệch theo đài: hàng chục, đơn vị... của đài nào có chữ số ra ít hoặc nhiều bất thường',
-    nhãn_ngắn: '7. Chữ số lệch',
   },
   { giá_trị: 'dữ_liệu_gốc', nhãn: 'Dữ liệu gốc', nhãn_ngắn: 'Dữ liệu gốc' },
 ]
@@ -1324,11 +1318,18 @@ const dòng_theo_ngày_âm = computed(() => {
   }
   return theo_ngày_âm
 })
+// lọc theo thứ của dòng đầu cụm, các dòng năm trước rơi vào thứ nào cũng hiện
+const thứ_lọc_âm_lịch = ref<'' | number>('')
 const bảng_lô_âm_lịch = computed(() =>
   [...dòng_theo_ngày_âm.value.values()]
     .flatMap((các_dòng) =>
       các_dòng.flatMap((mốc, i) => {
         if (năm_lọc.value && mốc.ngày.slice(-4) !== năm_lọc.value) return []
+        if (
+          thứ_lọc_âm_lịch.value !== '' &&
+          new Date(mốc.thời_điểm).getUTCDay() !== thứ_lọc_âm_lịch.value
+        )
+          return []
         const các_dòng_trước = các_dòng.slice(i + 1)
         // số có lô ở ít nhất 2 năm âm khác nhau trong các dòng trước (tháng nhuận cùng năm chỉ tính 1 năm)
         const các_năm_của_số = new Map<string, Set<number>>()
@@ -1437,60 +1438,46 @@ const bảng_lô_nhiều_nhất = computed(() => {
     .map(([số, lần]) => ({ số, lần }))
     .sort((a, b) => b.lần - a.lần || a.số.localeCompare(b.số))
 })
-// Option 7: chữ số lệch theo đài, cũng dùng để đánh dấu số nên tránh ở Home và option 6. Ở mỗi hàng (đơn vị, chục...) của 1 đài,
-// chữ số nào bình thường cũng ra khoảng 10%. Số lần ra cách mức đó từ 4 độ lệch chuẩn thì là lệch: xét hết 21 đài × 5 hàng × 10 chữ
-// số mà quay công bằng thì hầu như không có chữ số nào tới mức này. Vd năm 2026 Bến Tre ra hàng chục 4 chỉ khoảng 4%
-const CÁC_HÀNG_CHỮ_SỐ = ['đơn vị', 'chục', 'trăm', 'nghìn', 'chục nghìn'] // từ phải sang; trăm nghìn chỉ có ở giải đặc biệt, quá ít để tính
+// Số nên tránh, dùng ở Home và option 6. Ở hàng đơn vị và hàng chục của 1 đài, chữ số nào bình thường cũng ra khoảng 10%.
+// Trong 52 kỳ gần nhất, chữ số ra ít hơn mức đó từ 4 độ lệch chuẩn là ít bất thường: quay công bằng thì hầu như không có chữ số nào
+// tới mức này. Vd năm 2026 Bến Tre ra hàng chục 4 chỉ khoảng 4%
 const SỐ_KỲ_TÍNH_LỆCH = 52
 const NGƯỠNG_LỆCH = 4
-type Kiểu_Lệch = 'ít' | 'nhiều'
-const NỀN_CHỮ_SỐ_LỆCH: Record<Kiểu_Lệch, string> = {
-  ít: NỀN_CÁT_HUNG.Hung,
-  nhiều: NỀN_CÁT_HUNG['Đại cát'],
-}
-// Số lần ra của từng chữ số ở từng hàng (2 số cuối, 3 số cuối... của mọi giải) trong mỗi kỳ quay của đài, kỳ mới nhất trước
+// Số lần ra của từng chữ số hàng chục, hàng đơn vị trong mỗi kỳ quay của đài, kỳ mới nhất trước
+type Đếm_Chữ_Số = { lúc: number; chục: number[]; đơn_vị: number[] }
 const chữ_số_các_kỳ_của_đài = computed(() => {
-  const theo_đài = new Map<string, { lúc: number; theo_hàng: number[][] }[]>()
+  const theo_đài = new Map<string, Đếm_Chữ_Số[]>()
   for (const [đài, ngày, kết_quả] of tất_cả_hàng.value) {
     const các_giải = kết_quả.split(/\s+/).filter((giải) => /^\d{2,}$/.test(giải))
     if (!các_giải.length) continue
-    const theo_hàng = CÁC_HÀNG_CHỮ_SỐ.map(() => Array<number>(10).fill(0))
-    for (const giải of các_giải)
-      theo_hàng.forEach((đếm, i) => {
-        if (i < giải.length) đếm[Number(giải[giải.length - 1 - i])]++
-      })
-    const kỳ = { lúc: đổi_ngày_thành_số(ngày), theo_hàng }
+    const kỳ: Đếm_Chữ_Số = {
+      lúc: đổi_ngày_thành_số(ngày),
+      chục: Array(10).fill(0),
+      đơn_vị: Array(10).fill(0),
+    }
+    for (const giải of các_giải) {
+      kỳ.chục[Number(giải[giải.length - 2])]++
+      kỳ.đơn_vị[Number(giải[giải.length - 1])]++
+    }
     theo_đài.set(đài, [...(theo_đài.get(đài) ?? []), kỳ])
   }
   for (const các_kỳ of theo_đài.values()) các_kỳ.sort((a, b) => b.lúc - a.lúc)
   return theo_đài
 })
-// Chữ số lệch của 1 đài, chỉ tính số_kỳ kỳ quay gần nhất trước đến_lúc; trả về theo thứ tự CÁC_HÀNG_CHỮ_SỐ
-const tính_chữ_số_lệch = (đài: string, đến_lúc: number, số_kỳ = SỐ_KỲ_TÍNH_LỆCH) => {
+// Các chữ số đài này đang ra ít bất thường, chỉ tính các kỳ trước đến_lúc
+const tính_chữ_số_ra_ít = (đài: string, đến_lúc: number) => {
   const các_kỳ = (chữ_số_các_kỳ_của_đài.value.get(đài) ?? [])
     .filter(({ lúc }) => lúc < đến_lúc)
-    .slice(0, số_kỳ)
-  return CÁC_HÀNG_CHỮ_SỐ.map((hàng, i) => {
+    .slice(0, SỐ_KỲ_TÍNH_LỆCH)
+  const lấy_ra_ít = (hàng: 'chục' | 'đơn_vị') => {
     const các_lần = Array.from({ length: 10 }, (_, chữ_số) =>
-      các_kỳ.reduce((t, kỳ) => t + kỳ.theo_hàng[i][chữ_số], 0),
+      các_kỳ.reduce((t, kỳ) => t + kỳ[hàng][chữ_số], 0),
     )
     const tổng = các_lần.reduce((t, lần) => t + lần, 0)
-    const bình_thường = tổng / 10
-    const mức_lệch = NGƯỠNG_LỆCH * Math.sqrt(tổng * 0.1 * 0.9)
-    return {
-      hàng,
-      bình_thường,
-      các_chữ_số: các_lần.map((lần, chữ_số) => {
-        const lệch: Kiểu_Lệch | undefined =
-          !tổng || Math.abs(lần - bình_thường) < mức_lệch
-            ? undefined
-            : lần < bình_thường
-              ? 'ít'
-              : 'nhiều'
-        return { chữ_số, lần, tỉ_lệ: tổng ? lần / tổng : 0, lệch }
-      }),
-    }
-  })
+    const tối_đa = tổng * 0.1 - NGƯỠNG_LỆCH * Math.sqrt(tổng * 0.1 * 0.9)
+    return new Set(các_lần.flatMap((lần, chữ_số) => (tổng && lần <= tối_đa ? [`${chữ_số}`] : [])))
+  }
+  return { chục: lấy_ra_ít('chục'), đơn_vị: lấy_ra_ít('đơn_vị') }
 }
 // Các đài quay ngày đó; ngày chưa có kết quả thì lấy các đài cùng thứ của tuần gần nhất đã có
 const các_đài_của_ngày = (thời_điểm: number) => {
@@ -1504,16 +1491,12 @@ const các_đài_của_ngày = (thời_điểm: number) => {
 // Hàm trả nhãn "tránh <đài>" cho từng số của 1 ngày: đài quay ngày đó đang ra ít bất thường chữ số hàng chục hoặc đơn vị của số này.
 // Chỉ tính các kỳ trước ngày đó, như các dự đoán khác; '' = không có đài nào
 const tạo_nhãn_nên_tránh = (thời_điểm: number) => {
-  const các_đài = các_đài_của_ngày(thời_điểm).map((đài) => {
-    const [đơn_vị, chục] = tính_chữ_số_lệch(đài, thời_điểm)
-    return { đài, đơn_vị, chục }
-  })
+  const các_đài = các_đài_của_ngày(thời_điểm).map((đài) => ({
+    đài,
+    ...tính_chữ_số_ra_ít(đài, thời_điểm),
+  }))
   return (số: string) => {
-    const nên_tránh = các_đài.filter(
-      ({ chục, đơn_vị }) =>
-        chục.các_chữ_số[Number(số[0])].lệch === 'ít' ||
-        đơn_vị.các_chữ_số[Number(số[1])].lệch === 'ít',
-    )
+    const nên_tránh = các_đài.filter(({ chục, đơn_vị }) => chục.has(số[0]) || đơn_vị.has(số[1]))
     return nên_tránh.length ? `tránh ${nên_tránh.map(({ đài }) => tên_đài(đài)).join(', ')}` : ''
   }
 }
@@ -1529,38 +1512,7 @@ const KIỂU_NÊN_TRÁNH = {
   fontSize: '14px',
   whiteSpace: 'nowrap',
 }
-const CHÚ_THÍCH_NÊN_TRÁNH =
-  'đài này đang rất ít ra chữ số hàng chục hoặc đơn vị của số này, xem option 7'
-// Bảng option 7: chọn năm thì tính 52 kỳ gần nhất tới hết năm đó (đầu năm mới vẫn đủ dữ liệu), "tất cả" thì tính mọi kỳ.
-// Đài có chữ số lệch lên đầu, sau đó xếp theo thứ trong tuần
-const bảng_chữ_số_lệch = computed(() => {
-  const năm = Number(năm_lọc.value)
-  const các_đài = [...chữ_số_các_kỳ_của_đài.value].map(([đài, các_kỳ]) => {
-    const theo_hàng = năm
-      ? tính_chữ_số_lệch(đài, Date.UTC(năm + 1, 0, 1))
-      : tính_chữ_số_lệch(đài, Infinity, Infinity)
-    const các_thứ = new Set(các_kỳ.map(({ lúc }) => new Date(lúc).getUTCDay()))
-    return {
-      đài,
-      các_thứ: THỨ_THEO_TUẦN.filter(({ thứ }) => các_thứ.has(thứ)).map(({ nhãn }) => nhãn),
-      thứ_tự: THỨ_THEO_TUẦN.findIndex(({ thứ }) => các_thứ.has(thứ)),
-      theo_hàng,
-      // vd { kiểu: 'ít', các_chữ_số: ['đơn vị 6', 'chục 4'] }
-      các_chỗ_lệch: (['ít', 'nhiều'] as const)
-        .map((kiểu) => ({
-          kiểu,
-          các_chữ_số: theo_hàng.flatMap(({ hàng, các_chữ_số }) =>
-            các_chữ_số.filter(({ lệch }) => lệch === kiểu).map(({ chữ_số }) => `${hàng} ${chữ_số}`),
-          ),
-        }))
-        .filter(({ các_chữ_số }) => các_chữ_số.length),
-    }
-  })
-  return các_đài.sort(
-    (a, b) =>
-      Number(b.các_chỗ_lệch.length > 0) - Number(a.các_chỗ_lệch.length > 0) || a.thứ_tự - b.thứ_tự,
-  )
-})
+const CHÚ_THÍCH_NÊN_TRÁNH = 'đài này đang rất ít ra chữ số hàng chục hoặc đơn vị của số này'
 // Option 6: mỗi ngày 3 số ra nhiều lô nhất ở cùng thứ của các tuần liền trước (không tính chính ngày đó), kèm số lô thật sự ra.
 // Chọn 2 mốc tuần: số có trong top 10 của cả 2 mốc lên trước, xếp theo mốc đầu rồi mốc sau; chưa đủ 3 số thì lấy tiếp theo mốc đầu
 const SỐ_LƯỢNG_DỰ_ĐOÁN = 3
@@ -1586,7 +1538,7 @@ const KIỂU_BẰNG_ĐIỂM = {
   whiteSpace: 'normal',
   opacity: 0.8,
 }
-// Bỏ các số có nhãn "tránh <đài>" (quy luật ở option 7) trước khi chọn, số đứng sau được đẩy lên
+// Bỏ các số có nhãn "tránh <đài>" trước khi chọn, số đứng sau được đẩy lên
 const bỏ_số_nên_tránh = ref(true)
 const dự_đoán_3_số = (thời_điểm: number) => {
   const nhãn_nên_tránh = tạo_nhãn_nên_tránh(thời_điểm)
@@ -1649,16 +1601,24 @@ const tính_dòng_3_số = (thời_điểm: number) => {
     tổng_lô_của_ngày: [...(lô?.values() ?? [])].reduce((t, lần) => t + lần, 0),
   }
 }
-// Mọi ngày của năm đang chọn, mới nhất ở trên; trên cùng là ngày kế tiếp chưa có kết quả. Bỏ các ngày chưa đủ số tuần dữ liệu trước đó
+// Mọi ngày của năm đang chọn, mới nhất ở trên; trên cùng là ngày kế tiếp chưa có kết quả (lọc thứ thì là ngày kế tiếp của thứ đó).
+// Bỏ các ngày chưa đủ số tuần dữ liệu trước đó
+const thứ_lọc_dự_đoán = ref<'' | number>('')
 const bảng_dự_đoán_3_số = computed(() => {
   const các_ngày_có = [...lô_2_con_theo_ngày.value]
     .filter(([, { lô }]) => lô.size)
     .map(([ngày]) => đổi_ngày_thành_số(ngày))
     .sort((a, b) => b - a)
   if (!các_ngày_có.length) return { các_dòng: [], số_ngày_bỏ: 0, sớm_nhất: Infinity }
-  const kế_tiếp = các_ngày_có[0] + MILI_GIÂY_MỖI_NGÀY
+  const thứ = thứ_lọc_dự_đoán.value
+  const còn_mấy_ngày = thứ === '' ? 1 : (thứ - new Date(các_ngày_có[0]).getUTCDay() + 7) % 7 || 7
+  const kế_tiếp = các_ngày_có[0] + còn_mấy_ngày * MILI_GIÂY_MỖI_NGÀY
   const lấy_năm_của = (thời_điểm: number) => String(new Date(thời_điểm).getUTCFullYear())
-  const các_ngày = các_ngày_có.filter((t) => !năm_lọc.value || lấy_năm_của(t) === năm_lọc.value)
+  const các_ngày = các_ngày_có.filter(
+    (t) =>
+      (!năm_lọc.value || lấy_năm_của(t) === năm_lọc.value) &&
+      (thứ === '' || new Date(t).getUTCDay() === thứ),
+  )
   // ngày kế tiếp hiện cả khi đang xem năm của kết quả mới nhất lẫn năm của chính nó (31/12 → 1/1)
   if (
     !năm_lọc.value ||
@@ -1907,6 +1867,7 @@ const tính_home_của_ngày = (thời_điểm: number) => {
     có_kết_quả: !!lô_trong_ngày?.size,
   }
 }
+const thứ_lọc_home = ref<'' | number>('')
 const các_ngày_home = computed(() => {
   const hôm_nay = lấy_hôm_nay()
   const năm_mới_nhất = new Date(ngày_dữ_liệu_mới_nhất.value).getUTCFullYear()
@@ -1915,8 +1876,29 @@ const các_ngày_home = computed(() => {
     .map(([ngày]) => đổi_ngày_thành_số(ngày))
   // hôm nay luôn có mặt dù chưa có kết quả, kể cả đầu năm khi sheet chưa có năm mới
   if (!năm_lọc.value || Number(năm_lọc.value) >= năm_mới_nhất) các_ngày.push(hôm_nay)
-  return [...new Set(các_ngày)].sort((a, b) => b - a).map(tính_home_của_ngày)
+  return [...new Set(các_ngày)]
+    .filter(
+      (thời_điểm) =>
+        thứ_lọc_home.value === '' || new Date(thời_điểm).getUTCDay() === thứ_lọc_home.value,
+    )
+    .sort((a, b) => b - a)
+    .map(tính_home_của_ngày)
 })
+// Tìm số ở Home: nhập 1 hoặc nhiều số 2 chữ số (40, "40 44" hoặc 4044), số nào có trong bảng thì tô nền
+const số_tìm_home = ref('')
+const các_số_tìm_home = computed(() => new Set(số_tìm_home.value.match(/\d\d/g) ?? []))
+const số_ngày_có_số_tìm = computed(
+  () =>
+    các_ngày_home.value.filter(({ các_số }) =>
+      các_số.some(({ số }) => các_số_tìm_home.value.has(số)),
+    ).length,
+)
+const KIỂU_SỐ_TÌM = {
+  background: '#22d3ee',
+  color: '#111827',
+  padding: '1px 5px',
+  borderRadius: '4px',
+}
 // Đếm ngược tới mùng 1 tháng giêng âm lịch gần nhất (tính từ hôm nay)
 const đếm_ngược_tết = computed(() => {
   const hôm_nay = lấy_hôm_nay()
@@ -2006,7 +1988,24 @@ const đếm_ngược_tết = computed(() => {
               {{ mục.nhãn }}
             </option>
           </select>
-          ({{ các_ngày_home.length }} ngày)
+          , lọc thứ
+          <select v-model="thứ_lọc_home">
+            <option value="">tất cả</option>
+            <option v-for="mục in THỨ_THEO_TUẦN" :key="mục.thứ" :value="mục.thứ">
+              {{ mục.nhãn }}
+            </option>
+          </select>
+          ({{ các_ngày_home.length }} ngày), tìm số
+          <input
+            v-model="số_tìm_home"
+            inputmode="numeric"
+            placeholder="vd 03"
+            :style="{ width: '85px' }"
+          />
+          <button v-if="số_tìm_home" :style="{ marginLeft: '6px' }" @click="số_tìm_home = ''">
+            bỏ tìm
+          </button>
+          <template v-if="các_số_tìm_home.size"> có ở {{ số_ngày_có_số_tìm }} ngày</template>
         </div>
         <!-- contentVisibility: ngày nằm ngoài màn hình thì trình duyệt chưa vẽ, để trang dài vẫn nhanh -->
         <div
@@ -2054,7 +2053,15 @@ const đếm_ngược_tết = computed(() => {
           </div>
           <div v-for="nhóm in khối.các_nhóm_trùng" :key="nhóm.nhãn" :style="{ marginTop: '6px' }">
             {{ nhóm.nhãn }}:
-            <b>{{ nhóm.các_số.map((mục) => mục.số).join(', ') || 'không có số nào' }}</b>
+            <b v-if="!nhóm.các_số.length">không có số nào</b>
+            <b v-else
+              ><template v-for="(mục, i) in nhóm.các_số" :key="mục.số"
+                >{{ i ? ', ' : ''
+                }}<span :style="các_số_tìm_home.has(mục.số) ? KIỂU_SỐ_TÌM : {}">{{
+                  mục.số
+                }}</span></template
+              ></b
+            >
             <template v-if="khối.có_kết_quả && nhóm.các_số.length">
               – {{ khối.là_hôm_nay ? 'hôm nay ra' : 'ra' }}
               <b :style="{ color: MÀU_KẾT_QUẢ }"
@@ -2132,7 +2139,8 @@ const đếm_ngược_tết = computed(() => {
                   >
                     <template v-if="nguồn">
                       <span :style="{ fontSize: '15px', opacity: 0.6 }">[{{ nguồn.vị_trí }}]</span>
-                      {{ ' ' }}<b>{{ mục.số }}</b
+                      {{ ' '
+                      }}<b :style="các_số_tìm_home.has(mục.số) ? KIỂU_SỐ_TÌM : {}">{{ mục.số }}</b
                       >×{{ nguồn.lần }}
                       <!-- khi so sánh nhiều tuần: chỉ ghi ở ô đầu tiên có số này -->
                       <span
@@ -2974,6 +2982,14 @@ const đếm_ngược_tết = computed(() => {
             <option :value="false">mặc định (00 → 99)</option>
             <option :value="true">giải 8 → giải đặc biệt</option>
           </select>
+          , lọc thứ
+          <select v-model="thứ_lọc_âm_lịch">
+            <option value="">tất cả</option>
+            <option v-for="mục in THỨ_THEO_TUẦN" :key="mục.thứ" :value="mục.thứ">
+              {{ mục.nhãn }}
+            </option>
+          </select>
+          ({{ bảng_lô_âm_lịch.length }} ngày)
         </div>
         <div :style="{ marginTop: '6px' }">
           xem các số của năm trước có ra vào ngày đó năm nay không, chọn các số (số có ra thì
@@ -3186,14 +3202,20 @@ const đếm_ngược_tết = computed(() => {
               {{ mục.nhãn }}
             </option>
           </select>
-          cùng thứ gần nhất
+          cùng thứ gần nhất, lọc thứ
+          <select v-model="thứ_lọc_dự_đoán">
+            <option value="">tất cả</option>
+            <option v-for="mục in THỨ_THEO_TUẦN" :key="mục.thứ" :value="mục.thứ">
+              {{ mục.nhãn }}
+            </option>
+          </select>
           <label :style="{ marginLeft: '12px', whiteSpace: 'nowrap' }">
             <input v-model="so_với_năm_trước" type="checkbox" />
             so với cùng ngày năm trước
           </label>
           <label :style="{ marginLeft: '12px', whiteSpace: 'nowrap' }">
             <input v-model="bỏ_số_nên_tránh" type="checkbox" />
-            bỏ số nên tránh (option 7)
+            bỏ số nên tránh (đài đang rất ít ra)
           </label>
         </div>
         <div v-if="tổng_hợp_dự_đoán_3_số.số_ngày" :style="{ marginTop: '6px' }">
@@ -3371,100 +3393,6 @@ const đếm_ngược_tết = computed(() => {
                   </template>
                 </template>
               </tr>
-            </tbody>
-          </table>
-        </div>
-      </template>
-
-      <template v-else-if="lựa_chọn === 'chữ_số_lệch'">
-        <div :style="{ marginTop: '6px' }">
-          {{
-            năm_lọc
-              ? `${SỐ_KỲ_TÍNH_LỆCH} kỳ gần nhất của mỗi đài, tới hết năm ${năm_lọc}`
-              : 'mọi kỳ của mỗi đài'
-          }}, bình thường mỗi chữ số ra khoảng 10%:
-          <span
-            v-for="(nền, kiểu) in NỀN_CHỮ_SỐ_LỆCH"
-            :key="kiểu"
-            :style="{
-              marginLeft: '8px',
-              padding: '1px 8px',
-              borderRadius: '4px',
-              background: nền,
-              whiteSpace: 'nowrap',
-            }"
-            >ra {{ kiểu }} bất thường</span
-          >
-        </div>
-        <!-- tóm tắt: mỗi đài có chữ số lệch 1 dòng -->
-        <template v-for="mục in bảng_chữ_số_lệch" :key="mục.đài">
-          <div v-for="nhóm in mục.các_chỗ_lệch" :key="nhóm.kiểu" :style="{ marginTop: '6px' }">
-            <b>{{ tên_đài(mục.đài) }}</b> ({{ mục.các_thứ.join(', ') }}) ra {{ nhóm.kiểu }}:
-            <b>{{ nhóm.các_chữ_số.join(', ') }}</b>
-          </div>
-        </template>
-        <div
-          v-if="!bảng_chữ_số_lệch.some((mục) => mục.các_chỗ_lệch.length)"
-          :style="{ marginTop: '6px' }"
-        >
-          không có đài nào lệch
-        </div>
-        <div :style="{ overflowX: 'auto', marginTop: '8px' }">
-          <table :style="{ borderCollapse: 'collapse', fontFamily: 'monospace', fontSize: '19px' }">
-            <thead>
-              <tr>
-                <th
-                  v-for="(tên, i) in ['Hàng', ...Array.from({ length: 10 }, (_, n) => `${n}`)]"
-                  :key="tên"
-                  :style="{
-                    textAlign: i ? 'right' : 'left',
-                    padding: i ? '2px 8px' : '2px 12px',
-                    whiteSpace: 'nowrap',
-                    borderBottom: '1px solid rgba(128, 128, 128, 0.5)',
-                  }"
-                >
-                  {{ tên }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="mục in bảng_chữ_số_lệch" :key="mục.đài">
-                <!-- tên đài nằm riêng 1 dòng để trên điện thoại còn chỗ cho các cột chữ số -->
-                <tr :style="{ borderTop: '1px solid currentColor', whiteSpace: 'nowrap' }">
-                  <td :colspan="11" :style="{ padding: '4px 12px' }">
-                    <b>{{ tên_đài(mục.đài) }}</b>
-                    <span :style="{ marginLeft: '8px', fontSize: '15px', opacity: 0.6 }">{{
-                      mục.các_thứ.join(', ')
-                    }}</span>
-                  </td>
-                </tr>
-                <tr
-                  v-for="dòng in mục.theo_hàng"
-                  :key="dòng.hàng"
-                  :style="{
-                    borderTop: '1px dashed rgba(128, 128, 128, 0.3)',
-                    whiteSpace: 'nowrap',
-                  }"
-                >
-                  <td :style="{ padding: '4px 12px' }">{{ dòng.hàng }}</td>
-                  <td
-                    v-for="ô in dòng.các_chữ_số"
-                    :key="ô.chữ_số"
-                    :title="`ra ${ô.lần} lần, bình thường khoảng ${dòng.bình_thường.toFixed(0)}`"
-                    :style="{
-                      padding: '4px 8px',
-                      textAlign: 'right',
-                      ...(ô.lệch
-                        ? { background: NỀN_CHỮ_SỐ_LỆCH[ô.lệch], fontWeight: 'bold' }
-                        : {}),
-                    }"
-                  >
-                    <span :style="{ opacity: ô.lệch ? 1 : 0.6 }"
-                      >{{ (ô.tỉ_lệ * 100).toFixed(0) }}%</span
-                    >
-                  </td>
-                </tr>
-              </template>
             </tbody>
           </table>
         </div>
