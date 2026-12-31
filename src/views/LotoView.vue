@@ -1625,11 +1625,15 @@ const KIỂU_NÊN_TRÁNH = {
 }
 const CHÚ_THÍCH_NÊN_TRÁNH = 'đài này đang rất ít ra chữ số hàng chục hoặc đơn vị của số này'
 // Option 6: mỗi ngày 3 số ra nhiều lô nhất ở cùng thứ của các tuần liền trước (không tính chính ngày đó), kèm số lô thật sự ra.
-// Chọn 2 mốc tuần: số có trong top 10 của cả 2 mốc lên trước, xếp theo mốc đầu rồi mốc sau; chưa đủ 3 số thì lấy tiếp theo mốc đầu
+// Chọn 2 mốc tuần: số có trong top 10 của cả 2 mốc lên trước, xếp theo mốc đầu rồi mốc sau; chưa đủ 3 số thì lấy tiếp theo mốc đầu.
+// Chọn từ 3 mốc: xét mọi số có trong top 10 của ít nhất 1 mốc, số có ở nhiều mốc hơn lên trước, rồi cũng xếp theo mốc đầu, mốc sau
 const SỐ_LƯỢNG_DỰ_ĐOÁN = 3
 const SỐ_LƯỢNG_TOP_MỖI_MỐC = 10
 const LỰA_CHỌN_SỐ_TUẦN = [
   { nhãn: '17 và 52 tuần', các_mốc: [17, 52] },
+  { nhãn: '26 và 52 tuần', các_mốc: [26, 52] },
+  { nhãn: '17, 26 và 52 tuần', các_mốc: [17, 26, 52] },
+  { nhãn: '3, 17, 26 và 52 tuần', các_mốc: [3, 17, 26, 52] },
   ...[3, 8, 17, 26, 52].map((tuần) => ({ nhãn: `${tuần} tuần`, các_mốc: [tuần] })),
 ]
 // vị trí trong LỰA_CHỌN_SỐ_TUẦN; 'tự_nhập' = cộng mọi ngày liền trước (không chỉ cùng thứ), số ngày do người dùng nhập
@@ -1685,15 +1689,17 @@ const dự_đoán_3_số = (thời_điểm: number) => {
     nên_tránh: nhãn_nên_tránh(số),
     hôm_qua_nhiều_nhất: !!lô_hôm_qua?.has(số) && lô_hôm_qua.get(số) === cao_nhất_hôm_qua,
     các_tần_suất: các_mốc.map(({ tần_suất }) => tần_suất.get(số) ?? 0),
-    có_ở_mọi_mốc: các_mốc.every(({ top }) => top.includes(số)),
+    số_mốc_có: các_mốc.filter(({ top }) => top.includes(số)).length,
     ra: lô?.size ? (lô.get(số) ?? 0) : undefined, // undefined = ngày đó chưa có kết quả
   })
   type Số_Dự_Đoán = ReturnType<typeof tính_số>
   const so_điểm = (a: Số_Dự_Đoán, b: Số_Dự_Đoán) =>
-    Number(b.có_ở_mọi_mốc) - Number(a.có_ở_mọi_mốc) ||
-    b.các_tần_suất[0] - a.các_tần_suất[0] ||
-    (b.các_tần_suất[1] ?? 0) - (a.các_tần_suất[1] ?? 0)
-  const các_số = các_mốc[0].top
+    b.số_mốc_có - a.số_mốc_có ||
+    b.các_tần_suất.map((lần, i) => lần - a.các_tần_suất[i]).find((lệch) => lệch !== 0) ||
+    0
+  const các_số_vào_top =
+    các_mốc.length > 2 ? [...new Set(các_mốc.flatMap(({ top }) => top))] : các_mốc[0].top
+  const các_số = các_số_vào_top
     .map(tính_số)
     .sort((a, b) => so_điểm(a, b) || a.số.localeCompare(b.số))
     .slice(0, SỐ_LƯỢNG_DỰ_ĐOÁN)
